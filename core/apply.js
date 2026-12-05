@@ -128,17 +128,23 @@ const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * What already exists where the plan writes: { backups: { url: text }, conflicts: [label] }.
  * A conflict is an existing model with a different schema: apply stops unless overwrite is set.
  */
-export async function checkExisting(ops, fetchFn) {
+export async function checkExisting(ops, fetchFn, { concurrency = 8, timeoutMs = 15000, onProgress = () => {} } = {}) {
   const backups = {};
   const conflicts = [];
-  for (const o of ops.filter((x) => x.op === 'model' || x.op === 'record')) {
-    const res = await fetchFn(o.url, { cache: 'no-store' });
-    if (res.status === 404) continue;
+  const todo = ops.filter((x) => x.op === 'model' || x.op === 'record');
+  let done = 0;
+  const check = async (o) => {
+    const res = await fetchFn(o.url, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) })
+      .catch((e) => { throw new Error(`${o.label}: reading what's there ${e.name === 'TimeoutError' ? 'took too long' : `failed (${e.message})`}`); });
+    done += 1;
+    await onProgress({ done, total: todo.length });
+    if (res.status === 404) return;
     if (!res.ok) throw new Error(`${o.label}: reading what's there returned HTTP ${res.status}`);
     const text = await res.text();
     backups[o.url] = text;
     if (o.op === 'model' && !sameJson(modelFromHtml(text), o.schema)) conflicts.push(o.label);
-  }
+  };
+  for (let i = 0; i < todo.length; i += concurrency) await Promise.all(todo.slice(i, i + concurrency).map(check));
   return { backups, conflicts };
 }
 

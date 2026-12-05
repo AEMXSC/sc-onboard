@@ -200,7 +200,17 @@ async function apply(request, env, name, token) {
   before.applying = { at: new Date().toISOString(), done: 0, total: ops.length, label: 'checking what is there' };
   await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
   const fetchFn = authed(token);
-  const { backups, conflicts } = await checkExisting(ops, fetchFn);
+  // a run started without "Create the site" still needs one to be written to: made here, on Helix 6
+  const found = await fetchFn(`https://admin.hlx.page/config/${proposal.site.org}/sites/${proposal.site.site}.json`);
+  if (found.status === 404) {
+    await progress({ done: 0, total: ops.length, label: 'creating the site' });
+    await createSite({ org: proposal.site.org, site: proposal.site.site, helix6: true, codeRepo: env.CODE_REPO }, fetchFn);
+    log.push(`created the site ${proposal.site.org}/${proposal.site.site} (Helix 6)`);
+  }
+  let lastCheck = 0;
+  const { backups, conflicts } = await checkExisting(ops, fetchFn, {
+    onProgress: async (p) => { if (Date.now() - lastCheck > 1000 || p.done === p.total) { lastCheck = Date.now(); await progress({ done: 0, total: ops.length, label: `checking what is there (${p.done} of ${p.total})` }); } },
+  });
   if (conflicts.length && !o.overwrite) {
     delete before.applying;
     await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
