@@ -36,9 +36,11 @@ export async function verifyCoverage(host, routes, { launch, kv }) {
       const page = await browser.newPage();
       try {
         await page.goto(`https://${host}${route}`, { waitUntil: 'load', timeout: 30000 });
+        await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+        // marking is done when the marks stop growing; none yet (a page rendered in the browser) is not done
         for (let last = -1, end = Date.now() + WAIT_MS; Date.now() < end;) {
           const n = await page.evaluate(markedCount);
-          if (n === last) break;
+          if (n === last && n > 0) break;
           last = n;
           await page.waitForTimeout(EVERY_MS);
         }

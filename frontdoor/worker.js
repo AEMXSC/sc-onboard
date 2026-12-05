@@ -132,6 +132,7 @@ const MARK_PATH = '/.sc-frontdoor/mark.js';
 const COVERAGE_PATH = '/.sc-frontdoor/coverage';
 const COVERAGE_MAX = 20 * 1024;
 const COVERAGE_TTL = 7 * 24 * 60 * 60;
+const COVERAGE_EVERY_MS = 60_000;
 
 /**
  * One page's coverage: of the records and SC Studio fields its marks expect, how many the browser
@@ -168,11 +169,17 @@ export async function saveCoverage(kv, host, route, c) {
   return value;
 }
 
-/** The browser's coverage beacon (POST from MARK): kept only for this host's routes with bindings. */
+/**
+ * The browser's coverage beacon (POST from MARK): kept only for this host's routes with bindings, at
+ * most one write per route per COVERAGE_EVERY_MS (KV takes about one write a second per key).
+ */
 async function receiveCoverage(request, env, url) {
   const answer = (status) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
   if (request.method !== 'POST') return answer(405);
-  if (Number(request.headers.get('Content-Length')) > COVERAGE_MAX) return answer(413);
+  // sendBeacon always sends a Content-Length; without one, a chunked body would be read whole
+  const length = request.headers.get('Content-Length');
+  if (length == null) return answer(411);
+  if (Number(length) > COVERAGE_MAX) return answer(413);
   const bytes = await request.arrayBuffer();
   if (bytes.byteLength > COVERAGE_MAX) return answer(413);
   let body;
@@ -180,6 +187,8 @@ async function receiveCoverage(request, env, url) {
   const route = String(body?.path ?? '').replace(/\/+$/, '') || '/';
   const config = await configFor(url.host, env);
   if (!config?.routes?.[route]?.length) return answer(403);
+  const last = await env.KV.get(coverageKey(url.host, route), 'json');
+  if (last && Date.now() - Date.parse(last.at) < COVERAGE_EVERY_MS) return answer(204);
   await saveCoverage(env.KV, url.host, route, body);
   return answer(204);
 }
@@ -230,7 +239,7 @@ if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAt
 else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val))el.innerHTML=val;else el.textContent=val;}}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
 const cov=${coverageOf};const route=d.dataset.route;
-const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
+const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon||(location.pathname.replace(/\/+$/,'')||'/')!==route)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
 const c=cov(v,[...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path')),[...document.querySelectorAll('[data-aue-prop]')].map((e)=>[rec(e),e.getAttribute('data-aue-prop')]));
 navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,...c}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
