@@ -105,3 +105,13 @@ test('front door: a value still as the crawl saw it is left in the app\'s own ma
   assert.ok(!unedited('Start shipping', 'Start building'));
   assert.ok(!unedited('Anything', ''));
 });
+
+test('front door: a reordered list is a move, not an edit', async () => {
+  const { reorderedEntries } = await import('../frontdoor/worker.js');
+  const b = (i, sample) => ({ path: '/r/hero', field: `lines/${i}/label`, sample });
+  const bindings = [b(0, 'Thoughtful websites'), b(1, 'built to grow with you')];
+  const swapped = { 'lines/0/label': 'built to grow with you', 'lines/1/label': 'Thoughtful websites' };
+  assert.equal(reorderedEntries(bindings, (x) => swapped[x.field]).size, 2);
+  const edited = { 'lines/0/label': 'Brand new words', 'lines/1/label': 'built to grow with you' };
+  assert.equal(reorderedEntries(bindings, (x) => edited[x.field]).size, 0);
+});

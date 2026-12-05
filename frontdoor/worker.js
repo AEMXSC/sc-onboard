@@ -61,6 +61,30 @@ export const unedited = (value, sample) => {
   return s.length > 0 && plainText(value).startsWith(s);
 };
 
+/**
+ * List entries that only moved (an author reordered the list): their value is another entry's text
+ * as the crawl saw it. The edge leaves those as they are; the browser moves the whole entries.
+ */
+export function reorderedEntries(bindings, valueOf) {
+  const groups = new Map();
+  for (const b of bindings) {
+    const m = /^([^/]+)\/(\d+)\/(.+)$/.exec(b.field ?? '');
+    if (!m) continue;
+    const k = `${b.path}|${m[1]}|${m[3]}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(b);
+  }
+  const out = new Set();
+  for (const bs of groups.values()) {
+    for (const b of bs) {
+      const v = valueOf(b);
+      if (v == null || typeof v === 'object' || unedited(v, b.sample)) continue;
+      if (bs.some((o) => o !== b && unedited(v, o.sample))) out.add(b);
+    }
+  }
+  return out;
+}
+
 const MARK_PATH = '/.sc-frontdoor/mark.js';
 // String.raw: the script's regular expressions keep their backslashes
 const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const v=JSON.parse(d.textContent);const site=d.dataset.site;
@@ -75,8 +99,29 @@ const byText=(lost)=>{const out=[];const need=lost.filter((b)=>b.aue!=='media'&&
 const pool=[...document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,blockquote,figcaption,td,dd,dt,label')].filter((e)=>e.childElementCount<=3).map((e)=>[e,n(e.textContent)]);
 const used=new Set();for(const b of need){const s=n(b.sample).slice(0,30);
 const hit=pool.find(([e,t])=>!used.has(e)&&t.startsWith(s)&&![...e.children].some((c)=>n(c.textContent).startsWith(s)));if(hit){used.add(hit[0]);out.push([hit[0],b]);}}return out;};
-const mark=()=>{let changed=keepSite();const pairs=[],lost=[];
-for(const b of v.filter((x)=>x.dom)){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
+const LIST=/^([^/]+)\/(\d+)\/(.+)$/;const lists=new Map();
+for(const b of v){const m=LIST.exec(b.field||'');if(!m||!b.dom)continue;const k=b.path+'|'+m[1];if(!lists.has(k))lists.set(k,[]);lists.get(k).push({b,i:+m[2],sub:m[3]});}
+const plans=[];
+for(const [k,bs] of lists){const idx=[...new Set(bs.map((x)=>x.i))].sort((a,c)=>a-c);if(idx.length<2)continue;
+const subs=new Map();for(const x of bs)if(x.b.aue&&x.b.aue!=='media'&&n(x.b.sample))subs.set(x.sub,(subs.get(x.sub)||0)+1);
+const sub=[...subs].sort((a,c)=>c[1]-a[1])[0]?.[0];if(!sub)continue;
+const by=new Map(bs.filter((x)=>x.sub===sub).map((x)=>[x.i,x.b]));if(idx.some((i)=>!by.has(i)))continue;
+const perm=idx.map((i)=>{const val=by.get(i).value;if(val==null)return i;const t=n(String(val).replace(/<[^>]+>/g,' '));
+return idx.find((j)=>{const s=n(by.get(j).sample).slice(0,30);return s&&t.startsWith(s);});});
+if(perm.some((j)=>j==null)||new Set(perm).size!==perm.length||perm.every((j,x)=>j===idx[x]))continue;
+plans.push({k,idx,perm,by,bs});}
+const skip=new Set(plans.flatMap((p)=>p.bs.map((x)=>x.b)));
+const leafOf=(b)=>{const s=n(b.sample).slice(0,30);const el=document.querySelector(b.dom);if(el&&n(el.textContent).startsWith(s))return el;
+return [...document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,div,td,dd,dt,label,blockquote,figcaption')].find((e)=>n(e.textContent).startsWith(s)&&![...e.children].some((c)=>n(c.textContent).startsWith(s)))||null;};
+const reorder=()=>{let moved=false;for(const p of plans){const leaves=p.idx.map((i)=>leafOf(p.by.get(i)));if(leaves.some((l)=>!l))continue;
+let lca=leaves[0].parentElement;while(lca&&!leaves.every((l)=>lca.contains(l)))lca=lca.parentElement;if(!lca)continue;
+const roots=leaves.map((l)=>{let e=l;while(e.parentElement!==lca)e=e.parentElement;return e;});if(new Set(roots).size!==roots.length)continue;
+for(const x of p.bs){const l=leaves[p.idx.indexOf(x.i)];const r=l&&l.parentElement;if(r&&!r.getAttribute('data-content-path'))r.setAttribute('data-content-path',x.b.path);}
+const want=p.perm.map((j)=>roots[p.idx.indexOf(j)]);const now=[...roots].sort((a,c)=>a.compareDocumentPosition(c)&4?-1:1);
+if(want.every((r,x)=>r===now[x]))continue;const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,x)=>c.replaceWith(want[x]));moved=true;}
+return moved;};
+const mark=()=>{let changed=keepSite();if(reorder())changed=true;const pairs=[],lost=[];
+for(const b of v.filter((x)=>x.dom&&!skip.has(x))){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
 pairs.push(...byText(lost),...found());
 for(const [el,b] of pairs){if(!el)continue;
 const t=n(el.textContent),val=b.value==null?null:String(b.value);
@@ -174,10 +219,12 @@ export default {
         head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
       },
     });
+    const moved = reorderedEntries(bindings, (b) => (data[b.path] ? valueAt(data[b.path], b.field) : undefined));
     for (const b of bindings) {
-      const value = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
+      const value = moved.has(b) ? undefined : (data[b.path] ? valueAt(data[b.path], b.field) : undefined);
+      const shown = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
       const top = !String(b.field).includes('/');
-      marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: value != null && typeof value !== 'object' ? String(value) : null });
+      marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null });
       // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
       // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
       // none keeps an unchanged page hydrating cleanly.
