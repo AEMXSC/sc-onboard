@@ -31,6 +31,12 @@ name = "sc-onboard-run"
 binding = "ONBOARD"
 class_name = "OnboardWorkflow"
 
+# after Apply: each bound page of the front door in Browser Rendering, its coverage into KV and the run's log
+[[workflows]]
+name = "sc-onboard-verify"
+binding = "VERIFY"
+class_name = "VerifyWorkflow"
+
 [vars]
 ORG = "aemxsc"
 CODE_REPO = "aemxsc/sc-onboard-sites"

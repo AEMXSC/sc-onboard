@@ -11,6 +11,7 @@
  *   reference  a component repeated on those detail pages (the author card) becomes its own
  *              collection, referenced from the detail record
  *   live data  text the browser fetched from a JSON API that isn't a CMS is skipped
+ *   changing   a field whose text changed between the crawl's two reads (live or personalized) is skipped
  *   chrome     header and footer default to skip; a person can flip them to a singleton
  *   split      a list of more than SPLIT_AT items with two or more fields each (a wall of logos)
  *              becomes a collection of its own, and the list a list of references to its records
@@ -261,6 +262,18 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
         keys.get(o.key).obs.push(o);
       }
     }
+    // a field whose every element changed between the crawl's two reads: live or personalized, left out
+    for (const [key, { first }] of [...keys].filter(([, k]) => k.obs.every((o) => o.el?.changing && !o.hidden))) {
+      keys.delete(key);
+      const rs = m.records.filter((r) => r.obs.some((o) => o.key === key));
+      rs.forEach((r) => { r.obs = r.obs.filter((o) => o.key !== key); });
+      proposal.decisions.push({
+        id: `changing-${m.name}-${slugify(fieldName(first.el, m.name, first.role), 30)}`, decision: 'skip', model: null, confidence: 0.8,
+        routes: [...new Set(rs.map((r) => r.route))], selector: first.el.selector,
+        reason: 'Changes between two reads of the page: live or personalized content',
+        screenshot: rs[0]?.screenshot, box: first.el.box,
+      });
+    }
     const fields = {};
     const fieldOf = new Map();
     for (const [key, { obs, first }] of keys) {
@@ -369,12 +382,15 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
     const routes = [...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))];
     // only on legal pages (privacy, terms, cookies): boilerplate that usually stays as it is
     const legal = !chrome && routes.length > 0 && routes.every((r) => LEGAL.test(r));
+    // every field changed between the two reads: nothing left to model
+    const changed = !Object.keys(m.fields).length;
     proposal.models.push({ name: m.name, title: m.title ?? m.name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), kind: m.kind, folder: plural(m.name), schema: m.schema, fieldSources: Object.fromEntries(Object.keys(m.fields).map((f) => [f, 'dom'])), ...(m.component ? { namedBy: 'stardust' } : {}) });
     proposal.decisions.push({
       id: m.name,
-      decision: chrome || legal ? 'skip' : (m.kind === 'singleton' ? 'singleton' : 'model'),
+      decision: chrome || legal || changed ? 'skip' : (m.kind === 'singleton' ? 'singleton' : 'model'),
       model: m.name,
-      reason: chrome ? 'Site header or footer: usually kept in code. Make it a singleton to manage it as content.'
+      reason: changed ? 'Changes between two reads of the page: live or personalized content'
+        : chrome ? 'Site header or footer: usually kept in code. Make it a singleton to manage it as content.'
         : legal ? `Only on legal pages (${routes.join(', ')}): usually kept as they are. Make it a model to manage them as content.`
         : m.name === 'page' ? 'One-off headings, one record per page.'
           : `${m.records.length} ${m.kind === 'singleton' ? 'instance' : 'records'} on ${[...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))].join(', ')}`,

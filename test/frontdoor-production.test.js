@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import worker, { cacheable, robotsHeader, withBudget } from '../frontdoor/worker.js';
+import worker, { cacheable, coverageOf, robotsHeader, withBudget } from '../frontdoor/worker.js';
 import { frontdoorErrors, recordFrontdoorError } from '../hosted/frontdoor-errors.js';
+import { verifyCoverage } from '../hosted/coverage.js';
 
 const APP = 'https://app.example';
 const HOST = 'onboard-x.aemxsc.com';
@@ -198,6 +199,62 @@ test('logged-in pages and forms: cookies, POST bodies and redirects', async () =
   assert.equal(await form.text(), 'got q=1');
   await w.go('/', { headers: { Cookie: 'sid=abc' } });
   assert.equal(new Headers(w.appCalls().at(-1).init.headers).get('Cookie'), 'sid=abc');
+});
+
+test('coverageOf: records and SC Studio fields marked, of those the bindings expect; the first 50 missing', () => {
+  const b = (path, field, aue = 'text') => ({ path, field, aue });
+  const marks = [b('/r/hero', 'title'), b('/r/hero', 'image', 'media'), b('/r/hero', 'price', null), b('/r/faq', 'items/0/q'), b('/r/promo', 'message'), b('/r/hero', 'title')];
+  const c = coverageOf(marks, ['/r/hero', '/r/hero', '/r/other'], [['/r/hero', 'title'], [null, 'image'], ['/r/other', 'message']]);
+  assert.deepEqual(c, { records: { found: 1, expected: 3 }, fields: { found: 1, expected: 3 }, missing: ['/r/hero/image', '/r/promo/message'] });
+  const many = coverageOf(Array.from({ length: 60 }, (_, i) => b(`/r/x${i}`, 'title')), [], []);
+  assert.deepEqual([many.fields.expected, many.missing.length, many.missing[0]], [60, 50, '/r/x0/title']);
+});
+
+test('coverage beacon: the latest per route for 7 days, only for routes with bindings, at most 20 KB, never cached', async () => {
+  const w = world();
+  const puts = [];
+  w.env.KV.put = async (k, v, o) => { puts.push([k, JSON.parse(v), o]); };
+  const send = (body) => w.go('/.sc-frontdoor/coverage', { method: 'POST', body: JSON.stringify(body) });
+  const res = await send({ path: '/', records: { found: 1, expected: 2 }, fields: { found: 3, expected: 4 }, missing: ['/r/hero/title'], extra: 'x' });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(puts.length, 1);
+  const [key, value, options] = puts[0];
+  assert.equal(key, `coverage:${HOST}:/`);
+  assert.deepEqual(options, { expirationTtl: 7 * 24 * 60 * 60 });
+  assert.ok(!Number.isNaN(Date.parse(value.at)));
+  assert.deepEqual({ ...value, at: null }, { records: { found: 1, expected: 2 }, fields: { found: 3, expected: 4 }, missing: ['/r/hero/title'], at: null });
+  assert.equal((await send({ path: '/about', records: { found: 1, expected: 1 } })).status, 403, 'a route without bindings');
+  assert.equal((await send({ path: '/', missing: ['x'.repeat(21 * 1024)] })).status, 413);
+  assert.equal(puts.length, 1);
+  assert.equal(w.appCalls().length, 0, 'never sent on to the app');
+  assert.equal(w.store.size, 0);
+  const page = await (await w.go('/', { headers: { Cookie: 'sid=1' } })).text();
+  assert.match(page, /id="sc-frontdoor" data-site="aemxsc\/onboard-x" data-route="\/"/, 'a page with bindings asks the browser for its coverage');
+});
+
+test('verifyCoverage: each bound route in the browser until its marks stop growing; saved and logged', async () => {
+  const puts = [];
+  const kv = { put: async (k, v, o) => { puts.push([k, JSON.parse(v), o]); } };
+  const counts = [1, 2, 2];
+  const visited = [];
+  const page = () => ({
+    goto: async (u) => { visited.push(u); if (u.endsWith('/broken')) throw new Error('net::ERR_NAME_NOT_RESOLVED\nmore'); },
+    evaluate: async (fn) => (fn.name === 'markedCount' ? counts.shift() : { paths: ['/r/hero'], fields: [['/r/hero', 'title']] }),
+    waitForTimeout: async () => {},
+    close: async () => {},
+  });
+  let closed = false;
+  const browser = { newPage: async () => page(), close: async () => { closed = true; } };
+  const bound = [{ path: '/r/hero', field: 'title', aue: 'text' }, { path: '/r/promo', field: 'message', aue: 'text' }];
+  const lines = await verifyCoverage(HOST, { '/': bound, '/empty': [], '/broken': bound }, { launch: async () => browser, kv });
+  assert.deepEqual(lines, ['coverage /: 1/2 records', "coverage /broken: couldn't check (net::ERR_NAME_NOT_RESOLVED)"]);
+  assert.deepEqual(visited, [`https://${HOST}/`, `https://${HOST}/broken`]);
+  assert.equal(counts.length, 0, 'polled until the count stopped growing');
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0][0], `coverage:${HOST}:/`);
+  assert.deepEqual(puts[0][1].fields, { found: 1, expected: 2 });
+  assert.ok(closed);
 });
 
 test('frontdoor-errors: only for front door hosts, one write per 10 s, the last 50 kept', async () => {
