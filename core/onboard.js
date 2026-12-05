@@ -40,6 +40,11 @@ export function runOptions(input, { org = 'aemxsc' } = {}) {
   let url;
   try { url = new URL(input.url); } catch { throw new Error('Give the app\'s full URL, like https://www.example.com/'); }
   if (!/^https?:$/.test(url.protocol)) throw new Error('The app URL must start with http:// or https://');
+  // a public address has a dot ("mux-com" is a typo for "mux.com"); localhost and IP addresses are fine
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost' && !url.hostname.includes(':')) {
+    const guess = url.hostname.replace(/-(?=[a-z]{2,6}$)/, '.');
+    throw new Error(`"${url.hostname}" isn't a web address${guess !== url.hostname ? `: did you mean ${guess}?` : ''}`);
+  }
   const siteText = input.site?.trim() || `${org}/${siteNameFor(url.href)}`;
   const site = SITE.exec(siteText);
   if (!site) throw new Error('The site is <org>/<site> in Experience Workspace, like aemxsc/onboard-acme');

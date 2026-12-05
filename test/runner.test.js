@@ -90,3 +90,10 @@ test('front door: editors may frame the page; the rest of the policy is kept', a
   assert.match(c, /img-src 'self' https:\/\/cdn\.sanity\.io https:\/\/\*\.aem\.live/);
   assert.equal(c.match(/script-src/g).length, 1);
 });
+
+test('runOptions: an address without a dot is a typo, with a guess', async () => {
+  const { runOptions } = await import('../core/onboard.js');
+  assert.throws(() => runOptions({ url: 'https://mux-com/' }), /"mux-com" isn't a web address: did you mean mux\.com\?/);
+  assert.doesNotThrow(() => runOptions({ url: 'http://localhost:3200/' }));
+  assert.doesNotThrow(() => runOptions({ url: 'https://www.mux.com/' }));
+});
