@@ -218,21 +218,30 @@ export function nextRoutes(links, origin, known) {
 }
 
 /**
+ * Where a crawl starts, and whether it follows links: given routes (a recheck of known pages) are
+ * visited as they are and only them; else the start page, then the pages it links to.
+ */
+export const crawlPlan = (start, routes) => (routes
+  ? { queue: [...new Set(routes)], follow: false }
+  : { queue: [start.pathname.replace(/\/+$/, '') || '/'], follow: true });
+
+/**
  * Crawls `url` (and same-origin pages it links to, up to maxRoutes) into `outDir`:
  * capture.json and screenshots/<n>.png. Returns the capture.
  */
 /**
  * Crawls `url` (and same-origin pages it links to, up to maxRoutes). `launch()` returns a Playwright
  * browser; `store.put(name, data)` saves capture.json and screenshots/<n>.png. Returns the capture.
+ * `routes`: visit exactly these paths instead, following no links.
  */
-export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = () => {}, annotations = [], fetchFn = fetch }) {
+export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = () => {}, annotations = [], fetchFn = fetch, routes: only }) {
   const start = new URL(url);
   const browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const noJs = await browser.newContext({ viewport: { width: 1280, height: 900 }, javaScriptEnabled: false });
   const routes = [];
   const endpoints = new Map();
-  const queue = [start.pathname.replace(/\/+$/, '') || '/'];
+  const { queue, follow } = crawlPlan(start, only);
   const known = new Set(queue);
   /** One page: read it, with JavaScript and without. Returns what it found, or null (skipped). */
   const readPage = async (route) => {
@@ -298,7 +307,7 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
         await store.put(shot, p.picture);
         routes.push({ route: p.route, title: p.inv.title, screenshot: shot, elements: p.inv.elements, sc: p.inv.sc, rawText: p.rawText });
         await log(`read ${p.route}: ${p.inv.elements.length} elements`);
-        for (const r of nextRoutes(p.inv.links, start.origin, known)) { known.add(r); queue.push(r); }
+        if (follow) for (const r of nextRoutes(p.inv.links, start.origin, known)) { known.add(r); queue.push(r); }
       }
     }
   } finally {

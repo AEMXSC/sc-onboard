@@ -8,12 +8,14 @@ import { cleanHtml } from './values.js';
 
 // as the front door's plainText (frontdoor/worker.js)
 const plain = (v) => String(v ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-const valueAt = (data, pointer) => String(pointer).split('/').reduce((n, k) => (n == null ? n : n[k]), data);
+export const valueAt = (data, pointer) => String(pointer).split('/').reduce((n, k) => (n == null ? n : n[k]), data);
 const TEXT = ['text', 'richtext'];
 const SAMPLE = 160; // importers/dom.js keeps this much of a value as its binding's sample
 
 /** Is this the sample's text? The whole of it, or its start when the sample was cut short. */
 const matches = (text, sample) => (sample.length >= SAMPLE ? plain(text).startsWith(plain(sample)) : plain(text) === plain(sample));
+/** May Take write the app's text? Only while the record still holds the import value (or nothing). */
+export const safeToTake = (current, was) => current == null || matches(current, String(was ?? ''));
 /** An element's value as the importer read it: an image's alt, else its cleaned HTML or text. */
 const valueOf = (e) => (e.kind === 'image' ? e.alt : e.html ? cleanHtml(e.html) : e.text);
 
@@ -36,6 +38,7 @@ export function compareToImport(bindings, records, pageNow) {
     const at = els.find((e) => e.selector === b.selector);
     if ((at && shows(at)) || (plain(was).length >= 12 && els.some(shows))) return out;
     if (!at || !valueOf(at)) return { ...out, status: 'missing' };
+    if (els.some(shows)) return out; // a short text that moved: another one now sits where it was
     return { ...out, status: 'changed', now: valueOf(at) };
   });
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareToImport, driftKey, driftReport, dueRuns } from '../core/drift.js';
+import { crawlPlan } from '../core/crawl.js';
+import { compareToImport, driftKey, driftReport, dueRuns, safeToTake } from '../core/drift.js';
 
 const bind = (field, sample, selector) => ({ route: '/', selector, path: '/r/hero', field, aue: 'text', sample });
 const page = (...elements) => ({ routes: [{ route: '/', elements }] });
@@ -19,6 +20,22 @@ test('compareToImport: same where the page still shows the sample, at its select
 test('compareToImport: changed, with the new text', () => {
   const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], records, page(el('main > h1', 'Start growing'), el('footer > p', 'Start building since 1999')));
   assert.deepEqual(r, { route: '/', path: '/r/hero', field: 'title', status: 'changed', was: 'Start building', now: 'Start growing' });
+});
+
+test('compareToImport: a short text that moved is the same, even with another text at its old selector', () => {
+  const [r] = compareToImport([bind('title', 'Our story', 'nav > a:nth-of-type(1)')], {}, page(el('nav > a:nth-of-type(1)', 'New promo'), el('nav > a:nth-of-type(3)', 'Our story')));
+  assert.equal(r.status, 'same');
+});
+
+test('crawlPlan: given routes are visited exactly, without following links; else from the start page, following them', () => {
+  assert.deepEqual(crawlPlan(new URL('https://app.example/shop/'), ['/', '/c', '/']), { queue: ['/', '/c'], follow: false });
+  assert.deepEqual(crawlPlan(new URL('https://app.example/shop/')), { queue: ['/shop'], follow: true });
+});
+
+test('safeToTake: only while the record still holds the import value (or nothing)', () => {
+  assert.equal(safeToTake('Start building', 'Start building'), true);
+  assert.equal(safeToTake(undefined, 'Start building'), true);
+  assert.equal(safeToTake('Start here', 'Start building'), false);
 });
 
 test('compareToImport: missing when neither the element nor the text is on the page', () => {
