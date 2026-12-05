@@ -322,8 +322,8 @@ async function markApp(rewriter, { config, url, env, headers }) {
   return rewriter;
 }
 
-/** The app's (or Edge Delivery's) response as the front door serves it. bytes: the HTML, read whole. */
-async function present({ env, url, config, eds, origin, upstream, bytes, hit }) {
+/** The front door's headers on the app's (or Edge Delivery's) response: also on a page served as it came. */
+function baseHeaders(upstream, { url, config, eds, origin }) {
   const headers = new Headers(upstream.headers);
   const robots = robotsHeader(config);
   if (robots) headers.set('X-Robots-Tag', robots);
@@ -331,6 +331,12 @@ async function present({ env, url, config, eds, origin, upstream, bytes, hit }) 
   headers.set('X-SC-Frontdoor', `${config.site}; ${eds ? 'edge delivery' : 'app'}`);
   const location = headers.get('Location');
   if (location) headers.set('Location', location.replace(origin.origin, url.origin));
+  return headers;
+}
+
+/** The app's (or Edge Delivery's) response as the front door serves it. bytes: the HTML, read whole. */
+async function present({ env, url, config, eds, origin, upstream, bytes, hit }) {
+  const headers = baseHeaders(upstream, { url, config, eds, origin });
   const init = { status: upstream.status, statusText: upstream.statusText, headers };
   if (bytes == null) return new Response(upstream.body, init);
 
@@ -356,6 +362,7 @@ export default {
     let eds;
     let origin;
     let cache;
+    let cacheKey;
     let hit;
     let upstream;
     try {
@@ -364,7 +371,9 @@ export default {
       eds = isEds(url.pathname, request.headers.get('Referer'), config.eds);
       origin = new URL(eds ? config.eds.origin : config.origin);
       cache = cacheable(request) ? globalThis.caches?.default : undefined;
-      hit = cache ? await cache.match(url.toString()) : undefined;
+      // the same path can come from the app or Edge Delivery (by Referer): one copy each
+      cacheKey = `${url.origin}/.sc-frontdoor/cache/${eds ? 'eds' : 'app'}${url.pathname}${url.search}`;
+      hit = cache ? await cache.match(cacheKey) : undefined;
       upstream = hit ? fromCache(hit) : await proxy(request, new URL(url.pathname + url.search, origin));
     } catch (e) {
       const reason = reasonOf(e);
@@ -377,16 +386,17 @@ export default {
     try {
       if (html) bytes = await upstream.arrayBuffer();
       if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie')) {
-        ctx?.waitUntil?.(cache.put(url.toString(), forCache(bytes, upstream)).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
+        ctx?.waitUntil?.(cache.put(cacheKey, forCache(bytes, upstream)).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
       }
       return await present({ env, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
     } catch (e) {
       const reason = reasonOf(e);
       report(env, ctx, url, reason);
       if (html && bytes == null) return new Response("The front door couldn't read the app's page.", { status: 502, headers: { 'X-SC-Frontdoor-Error': reason } });
-      const res = new Response(bytes ?? upstream.body, upstream);
-      res.headers.set('X-SC-Frontdoor-Error', reason);
-      return res;
+      let headers;
+      try { headers = baseHeaders(upstream, { url, config, eds, origin }); } catch { headers = new Headers(upstream.headers); }
+      headers.set('X-SC-Frontdoor-Error', reason);
+      return new Response(bytes ?? upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
     }
   },
 };

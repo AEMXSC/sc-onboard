@@ -115,6 +115,26 @@ test('fail open: a failure while marking (the body handler) also serves the page
   assert.ok(res.headers.get('X-SC-Frontdoor-Error'));
 });
 
+test('fail open keeps the front door\'s headers: out of search, and the editors may frame it', async () => {
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY' } }) });
+  FakeRewriter.fail.add('h1.t');
+  const res = await w.go('/');
+  assert.equal(await res.text(), PAGE);
+  assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal(res.headers.get('X-Frame-Options'), null);
+});
+
+test('the cache keeps the app\'s and Edge Delivery\'s copy of the same path apart', async () => {
+  const EDS = 'https://main--onboard-x--aemxsc.aem.live';
+  const w = world({
+    config: { eds: { origin: EDS, routes: ['/stories'] } },
+    app: (url) => new Response(url.startsWith(EDS) ? '<nav>eds</nav>' : '<html>app</html>', { headers: { 'Content-Type': 'text/html' } }),
+  });
+  assert.match(await (await w.go('/nav.plain.html')).text(), /app/);
+  const nav = await w.go('/nav.plain.html', { headers: { Referer: `https://${HOST}/stories` } });
+  assert.match(await nav.text(), /eds/);
+});
+
 test('healthy page: the record\'s value at the edge, the marks, and no error', async () => {
   const w = world();
   const res = await w.go('/', { headers: { Cookie: 'sid=1' } });
@@ -140,7 +160,7 @@ test('the app\'s HTML is cached for anonymous GETs, never with a cookie or for p
   assert.equal(w.appCalls().length, 1, 'the second request came from the cache');
   assert.match(again.headers.get('X-SC-Frontdoor'), /; cached$/);
   assert.match(await again.text(), /Start shipping/, 'cached HTML is still rewritten');
-  assert.equal(w.store.get(`https://${HOST}/`).headers.get('Cache-Control'), 'public, max-age=60');
+  assert.equal(w.store.get(`https://${HOST}/.sc-frontdoor/cache/app/`).headers.get('Cache-Control'), 'public, max-age=60');
   await w.go('/', { headers: { Cookie: 'sid=1' } });
   await w.go('/?tier=preview');
   assert.equal(w.appCalls().length, 3);
