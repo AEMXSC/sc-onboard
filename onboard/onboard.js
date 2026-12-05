@@ -282,6 +282,11 @@ function renderReport() {
     run.review && h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`))),
     run.applied && h('h3', {}, 'Applied'),
     run.applied && h('p', {}, `${new Date(run.applied.at).toLocaleString()}: ${run.applied.writes} writes${run.applied.failed.length ? `, failed: ${run.applied.failed.join(', ')}` : ', all done'}.`),
+    run.applied?.log?.length && h('pre', { class: 'log' }, run.applied.log.join('\n')),
+    run.frontdoor && state.token && h('div', { class: 'actions' },
+      h('a', { href: run.frontdoor, target: '_blank', rel: 'noopener' }, run.frontdoor),
+      h('button', { type: 'button', onclick: (e) => setUpAddress(e.currentTarget) }, 'Set up the address again'),
+      run.address && h('span', { class: 'status' }, run.address.line)),
     run.pr && h('h3', {}, 'Code changes'),
     run.pr && prPanel(run),
     h('h3', {}, 'Log'),
@@ -310,6 +315,17 @@ function prPanel(run) {
       : h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'primary', disabled: !pr.ready, onclick: openPr }, 'Open PR'),
         !pr.ready && h('span', { class: 'status' }, 'Not ready: parity must be 100% with records marked.')));
+}
+
+async function setUpAddress(button) {
+  button.disabled = true;
+  button.textContent = 'Setting up…';
+  try {
+    await api(`/api/runs/${state.current}/address`, { method: 'POST', body: '{}' });
+  } catch (e) {
+    window.alert(`The address wasn't set up: ${e.message}`);
+  }
+  await refreshRun();
 }
 
 async function openPr() {
@@ -379,6 +395,7 @@ async function applyCall(write) {
       h('p', { class: failed.length ? 'alert' : 'note' }, failed.length ? `Stopped: ${failed.length} write${failed.length === 1 ? '' : 's'} failed` : `Done: ${r.results.length} writes.`),
       failed.length ? h('ul', { class: 'changes' }, failed.map((x) => h('li', {}, `${x.status} ${x.label}`))) : null,
       r.frontdoor ? h('p', {}, 'Front door: ', h('a', { href: r.frontdoor, target: '_blank', rel: 'noopener' }, r.frontdoor)) : null,
+      r.log?.length ? h('details', {}, h('summary', {}, 'What else Apply did'), h('pre', { class: 'log' }, r.log.join('\n'))) : null,
     ].filter(Boolean));
     $('apply-check').disabled = false;
     await refreshRun();

@@ -134,6 +134,15 @@ async function api(request, env, parts) {
     return o ? new Response(o.body, { headers: { 'Content-Type': file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
   }
   if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
+  // set the site's address up again (after Apply), without writing anything to Experience Workspace
+  if (sub === 'address' && request.method === 'POST') {
+    const run = await readJson(env.RUNS, key('run.json'));
+    if (!run?.frontdoor) return json({ error: 'Apply the run first' }, 400);
+    const line = await makeAddress(env, new URL(run.frontdoor).host);
+    run.address = { at: new Date().toISOString(), line };
+    await env.RUNS.put(key('run.json'), JSON.stringify(run, null, 1));
+    return json({ line });
+  }
   if (sub === 'pr' && request.method === 'POST' && file === 'open') {
     try {
       return json({ url: await openPr(env, name) });
@@ -159,6 +168,17 @@ async function api(request, env, parts) {
     return json({ ok: true, preparing: true });
   }
   return json({ error: 'Not found' }, 404);
+}
+
+/** The site's own address (DNS name + route to the front door), made once. Returns a line for the log. */
+async function makeAddress(env, host) {
+  try {
+    const d = await ensureFrontdoorHost(host, env);
+    return d.skipped ?? (d.changes.length ? `address ${host}: ${d.changes.join('; ')}` : `address ${host}: already set up`);
+  } catch (e) {
+    console.error(`address ${host}: ${e.message}`);
+    return `The address ${host} couldn't be made: ${e.message}`;
+  }
 }
 
 async function apply(request, env, name, token) {
@@ -200,13 +220,7 @@ async function apply(request, env, name, token) {
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
   if (ok) {
     await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
-    // the site's own address (DNS name + route to the front door), made once
-    try {
-      const d = await ensureFrontdoorHost(host, env);
-      log.push(...(d.changes ?? [d.skipped]));
-    } catch (e) {
-      log.push(`The address ${host} couldn't be made: ${e.message}`);
-    }
+    log.push(await makeAddress(env, host));
     // the front door as a channel of the site, so SC Studio edits it (add only; backed up first)
     try {
       const ch = await addFrontdoorChannel({ org: proposal.site.org, site: proposal.site.site, url: `https://${host}` }, authed(token));
@@ -218,7 +232,7 @@ async function apply(request, env, name, token) {
   }
   const run = await readJson(env.RUNS, runKey);
   delete run.applying;
-  run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`) };
+  run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`), log: log.slice(-40) };
   run.frontdoor = ok ? `https://${host}/` : null;
   if (ok) run.status = 'applied';
   await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
