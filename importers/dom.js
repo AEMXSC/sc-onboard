@@ -12,15 +12,18 @@
  *              collection, referenced from the detail record
  *   live data  text the browser fetched from a JSON API that isn't a CMS is skipped
  *   chrome     header and footer default to skip; a person can flip them to a singleton
+ *   split      a list of more than SPLIT_AT items with two or more fields each (a wall of logos)
+ *              becomes a collection of its own, and the list a list of references to its records
  */
 import { emptyProposal, slugify } from '../core/proposal.js';
-import { aueType, objectSchema } from '../core/schema-map.js';
+import { aueType, objectSchema, propertyFor as schemaProperty } from '../core/schema-map.js';
 import { cleanHtml, norm, originalImage } from '../core/values.js';
 import { camel, classesOf, fieldName, inferKind, modelName, plural, storedValue, unique } from './infer.js';
 import { propertyFor } from './stardust-names.js';
 
 const CMS_ENDPOINT = /contentful|ctfassets|contentstack|sanity\.io|graphql|execute\.json|\/api\/cms|da\.live|aem\.(page|live)|adobeaemcloud/i;
 const HEADING = /^h[1-4]$/;
+const SPLIT_AT = 8;
 /** A binding's sample: the value as plain text (what the page shows), for review and readability. */
 const sampleOf = (v) => String(v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
 
@@ -230,6 +233,7 @@ function headingName(record) {
 
 function buildProposal(proposal, records, refs, live, capture, stardust) {
   const takenModels = new Set();
+  const itemNames = new Map(); // "model|list field" → a name for its items, from their class
   const models = new Map();
   const groups = [...new Set(records.map((r) => r.type))];
   for (const type of groups) {
@@ -291,6 +295,7 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
         const fname = unique(camel(plural(modelName(l.signature, 'item'))) === 'items' ? 'items' : 'items', taken);
         fields[fname] = { kind: 'list', fields: sub, title: 'Items' };
         listOf.set(l.signature, { fname, subOf });
+        itemNames.set(`${m.name}|${fname}`, modelName(l.signature, 'item'));
       }
     }
     // references to collections shown on this model's detail pages
@@ -391,7 +396,60 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
       screenshot: capture.routes.find((r) => r.route === route).screenshot, box: el.box,
     });
   }
-  return proposal;
+  return splitLists(proposal, itemNames);
+}
+
+const titleOf = (name) => name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+/** Giant records made smaller: each list of more than SPLIT_AT items with two or more fields each is split out. */
+function splitLists(p, itemNames) {
+  for (const m of [...p.models]) {
+    const records = p.records.filter((r) => r.model === m.name);
+    for (const f of Object.keys(m.schema.properties)) {
+      const items = (r) => (Array.isArray(r.data[f]) ? r.data[f] : []);
+      const giant = (r) => items(r).length > SPLIT_AT && items(r).every((i) => Object.keys(i).length >= 2);
+      if (records.some(giant)) splitList(p, m, f, itemNames.get(`${m.name}|${f}`));
+    }
+  }
+  return p;
+}
+
+/** One list's items → records of a new collection; the list → references to them; bindings follow. */
+function splitList(p, m, f, hint) {
+  const name = unique(!hint || hint === 'item' || hint === m.name ? `${m.name}-item` : hint, new Set(p.models.map((x) => x.name)));
+  const folder = plural(name);
+  const ref = camel(name);
+  const list = unique(camel(plural(name)), new Set(Object.keys(m.schema.properties).filter((k) => k !== f)));
+  const itemSchema = m.schema.properties[f].items;
+  p.models.push({ name, title: titleOf(name), kind: 'collection', folder, schema: { type: 'object', properties: itemSchema.properties }, fieldSources: Object.fromEntries(Object.keys(itemSchema.properties).map((k) => [k, 'dom'])) });
+  const rename = (o, v) => Object.fromEntries(Object.entries(o).map(([k, x]) => (k === f ? [list, v ?? x] : [k, x])));
+  m.schema.properties = rename(m.schema.properties, schemaProperty('list', { title: titleOf(plural(name)), fields: { [ref]: { kind: 'reference', schemas: [name], title: titleOf(name) } } }));
+  if (m.fieldSources) m.fieldSources = rename(m.fieldSources);
+
+  const used = new Set(p.records.map((r) => r.path));
+  const moved = new Map();
+  for (const r of p.records.filter((x) => x.model === m.name)) {
+    const refs = (r.data[f] ?? []).map((item, i) => {
+      const title = sampleOf(Object.values(item).find((v) => typeof v === 'string' && sampleOf(v)) ?? `${name} ${i + 1}`);
+      let path = `${p.site.root}/${folder}/${slugify(title)}`;
+      for (let n = 2; used.has(path); n += 1) path = `${p.site.root}/${folder}/${slugify(title)}-${n}`;
+      used.add(path);
+      moved.set(`${r.path}|${i}`, path);
+      p.records.push({ path, model: name, title: title.slice(0, 120), data: item });
+      return { [ref]: path };
+    });
+    r.data = rename(r.data, refs);
+  }
+  p.bindings = p.bindings.map((b) => {
+    const [head, i, ...rest] = String(b.field).split('/');
+    const to = head === f && rest.length ? moved.get(`${b.path}|${i}`) : null;
+    return to ? { ...b, path: to, field: rest.join('/') } : b;
+  });
+  const d = p.decisions.find((x) => x.model === m.name);
+  p.decisions.push({
+    ...d, id: name, model: name, decision: d?.decision === 'skip' ? 'skip' : 'model', confidence: 0.8,
+    reason: `${moved.size} items of the ${m.name} list, one record each: the list holds references to them.`,
+  });
 }
 
 function boxOf(els) {

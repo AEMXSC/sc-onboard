@@ -18,6 +18,7 @@
  * The front door's error reports are the exception: accepted only for hosts that have a front door.
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
+import { Buffer } from 'node:buffer';
 import { launch } from '@cloudflare/playwright';
 import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
@@ -59,6 +60,47 @@ const authed = (token) => (url, init = {}) => fetch(url, {
   ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, 'x-content-source-authorization': `Bearer ${token}` },
 });
 
+const MAX_CROP = 2000; // px: the top of a giant record is enough to see what it is
+
+/**
+ * What Claude sees of the review's candidates: the crawl's screenshot (runs/<name>/<screenshot>) cropped
+ * to each candidate's box with the Images binding; without it, each page's whole screenshot once, with
+ * the boxes in its caption.
+ */
+function candidatePictures(env, name) {
+  const shots = new Map();
+  const shot = (key) => {
+    if (!shots.has(key)) shots.set(key, env.RUNS.get(`runs/${name}/${key}`).then((o) => (o ? o.arrayBuffer() : null)));
+    return shots.get(key);
+  };
+  const jpeg = (bytes) => ({ media_type: 'image/jpeg', data: Buffer.from(bytes).toString('base64') });
+  return async (decisions) => {
+    const shown = decisions.filter((d) => d.screenshot && d.box);
+    const out = [];
+    if (env.IMAGES) {
+      for (const d of shown) {
+        const bytes = await shot(d.screenshot);
+        const crop = bytes && await cropped(env.IMAGES, bytes, d.box).catch(() => null);
+        if (crop) out.push({ caption: `"${d.model}" on ${d.routes?.[0] ?? d.screenshot}:`, ...jpeg(crop) });
+      }
+      return out;
+    }
+    for (const page of new Set(shown.map((d) => d.screenshot))) {
+      const bytes = await shot(page);
+      const on = shown.filter((d) => d.screenshot === page);
+      const boxes = on.map(({ model, box: b }) => `"${model}" at x ${b.x}, y ${b.y}, ${b.w} × ${b.h}`).join('; ');
+      if (bytes) out.push({ caption: `The whole page ${on[0].routes?.[0] ?? page}. Its models: ${boxes}`, ...jpeg(bytes) });
+    }
+    return out;
+  };
+}
+
+async function cropped(images, bytes, b) {
+  const trim = { left: Math.max(0, b.x), top: Math.max(0, b.y), width: b.w, height: Math.min(b.h, MAX_CROP) };
+  const out = await images.input(new Blob([bytes]).stream()).transform({ trim, width: 1000, fit: 'scale-down' }).output({ format: 'image/jpeg', quality: 75 });
+  return out.response().arrayBuffer();
+}
+
 /** The onboarding run, as a Workflow: it outlives the request that started it. */
 export class OnboardWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -68,7 +110,7 @@ export class OnboardWorkflow extends WorkflowEntrypoint {
       await onboard(o, {
         crawl: (url, opts) => crawl(url, { ...opts, launch: () => launch(this.env.BROWSER) }),
         store,
-        review: (proposal, { log }) => reviewWithApi(proposal, { apiKey: this.env.ANTHROPIC_API_KEY, log }),
+        review: (proposal, { log }) => reviewWithApi(proposal, { apiKey: this.env.ANTHROPIC_API_KEY, log, images: candidatePictures(this.env, o.name) }),
         extra: { hosted: true },
       }).catch(() => {}); // a failure is recorded in run.json
       return { name: o.name };

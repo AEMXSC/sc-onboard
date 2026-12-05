@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mergeImports } from '../core/merge.js';
+import { frontdoorConfig } from '../core/frontdoor.js';
 import { validateProposal } from '../core/proposal.js';
 import { importContentful } from '../importers/contentful.js';
 import { importContentstack } from '../importers/contentstack.js';
+import { importDom } from '../importers/dom.js';
 import { collect, importEndpoints, importObjects, importSanity } from '../importers/json-api.js';
 import { richTextToHtml } from '../importers/rich-text.js';
 
@@ -159,6 +161,33 @@ test('rich text: marks, links, lists', () => {
     { nodeType: 'unordered-list', content: [{ nodeType: 'list-item', content: [{ nodeType: 'paragraph', content: [{ nodeType: 'hyperlink', data: { uri: 'https://x.test/"' }, content: [{ nodeType: 'text', value: 'go', marks: [{ type: 'italic' }] }] }] }] }] },
   ] };
   assert.equal(richTextToHtml(doc), '<h2>A &amp; B</h2><ul><li><p><a href="https://x.test/&quot;"><em>go</em></a></p></li></ul>');
+});
+
+test('dom: a list of 20 two-field items becomes 20 records of a new model, referenced from the list; bindings follow', () => {
+  const el = (i, tag, cls, text) => ({
+    selector: `main > section.logos > ul > li:nth-of-type(${i + 1}) > ${tag}`, tag, cls, landmark: 'main', kind: 'text', text,
+    section: { selector: 'main > section.logos', signature: 'section.logos' },
+    item: { container: 'main > section.logos > ul', signature: 'li.logo', index: i, rel: `${tag}.${cls}` },
+    rel: `ul > li > ${tag}`, box: { x: 0, y: i * 40, w: 300, h: 40 },
+  });
+  const elements = [{ selector: 'main > section.logos > h2', tag: 'h2', cls: 'logos-title', landmark: 'main', kind: 'text', text: 'Trusted by', section: { selector: 'main > section.logos', signature: 'section.logos' }, item: null, rel: 'h2', box: { x: 0, y: 0, w: 300, h: 40 } }];
+  for (let i = 0; i < 20; i += 1) elements.push(el(i, 'h3', 'logo-name', `Company ${i + 1}`), el(i, 'p', 'logo-quote', `Quote number ${i + 1} from a happy customer`));
+  const capture = { url: 'http://x.test/', endpoints: [], routes: [{ route: '/', title: 'Home', screenshot: 'screenshots/1.jpg', elements, rawText: elements.map((e) => e.text).join(' ') }] };
+  const p = importDom(capture, site);
+  assert.deepEqual(validateProposal(p), []);
+  const logos = p.records.filter((r) => r.model === 'logo');
+  assert.equal(logos.length, 20);
+  assert.deepEqual(logos[0].data, { logoName: 'Company 1', text: 'Quote number 1 from a happy customer' });
+  const host = p.records.find((r) => r.data.logos);
+  assert.equal(host.data.logos.length, 20);
+  assert.deepEqual(host.data.logos[0], { logo: logos[0].path });
+  assert.deepEqual(p.models.find((m) => m.name === host.model).schema.properties.logos.items.properties.logo['x-reference'].schemas, ['logo']);
+  const moved = p.bindings.filter((b) => b.path === logos[0].path).map((b) => b.field).sort();
+  assert.deepEqual(moved, ['logoName', 'text']);
+  assert.ok(!p.bindings.some((b) => b.path === host.path && b.field.startsWith('logos/')), 'no binding left in the list');
+  assert.equal(p.decisions.find((d) => d.model === 'logo').decision, 'model');
+  const fd = frontdoorConfig(p);
+  assert.equal(fd.routes['/'].find((b) => b.path === logos[0].path && b.field === 'logoName').label, 'logoName');
 });
 
 test('stardust: reads confirmed components and their instances; candidates nobody confirmed are left out', async () => {

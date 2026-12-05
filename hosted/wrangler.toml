@@ -14,6 +14,10 @@ workers_dev = true
 [browser]
 binding = "BROWSER"
 
+# crops of the crawl's screenshots for Claude's review (without it, whole screenshots are sent)
+[images]
+binding = "IMAGES"
+
 [[r2_buckets]]
 binding = "RUNS"
 bucket_name = "sc-onboard-runs"

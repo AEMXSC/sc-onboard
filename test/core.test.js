@@ -332,6 +332,36 @@ test('review over the API: answer through the patch tool, checked patch, cost fr
   await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'bad key' } }, { status: 401 }) }), /bad key/);
 });
 
+test('review in parallel: groups of 12 at most, by page; renames de-duplicated across groups; costs added; images capped', async () => {
+  const { reviewWithApi } = await import('../core/review-api.js');
+  const p = emptyProposal({ url: 'http://x.test/', name: 'x', org: 'o', site: 's', root: '/r' });
+  for (let i = 1; i <= 20; i += 1) {
+    p.models.push({ name: `main${i}`, title: `main${i}`, kind: 'singleton', folder: `main${i}s`, schema: objectSchema({ text: { kind: 'text' } }), fieldSources: {} });
+    p.records.push({ path: `/r/main${i}s/default`, model: `main${i}`, title: 'x', data: { text: `Logo wall ${i}` } });
+    p.decisions.push({ id: `main${i}`, decision: 'singleton', model: `main${i}`, reason: 'x', confidence: 0.75, routes: ['/'], screenshot: `screenshots/${i <= 10 ? 1 : 2}.jpg`, box: { x: 0, y: i * 100, w: 100, h: 100 } });
+  }
+  const sent = [];
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    const text = body.messages[0].content.find((c) => c.type === 'text').text;
+    const first = JSON.parse(text.slice(text.indexOf('{'))).models[0].name;
+    await new Promise((r) => { setTimeout(r, first === 'main1' ? 10 : 0); }); // the first group answers last
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { models: [{ name: first, rename: 'logo' }] } }], usage: { input_tokens: 1000, output_tokens: 100 } });
+  };
+  const images = async (decisions) => [...decisions, ...decisions].map((d) => ({ caption: `Candidate "${d.model}"`, media_type: 'image/jpeg', data: 'AAAA' }));
+  const r = await reviewWithApi(p, { apiKey: 'k', fetchFn, images });
+  assert.equal(sent.length, 2);
+  for (const body of sent) {
+    const names = JSON.parse(body.messages[0].content[0].text.split('\n').slice(1).join('\n')).models.map((m) => m.name);
+    assert.equal(names.length, 10, 'a page per group');
+    assert.equal(body.messages[0].content.filter((c) => c.type === 'image').length, 12, 'at most 12 images a request');
+  }
+  assert.deepEqual(validateProposal(r.proposal), []);
+  assert.deepEqual(r.applied, ['model main1 → logo', 'model main11 → logo-2']);
+  assert.equal(r.costUsd, 2 * (1000 * 3 + 100 * 15) / 1e6);
+});
+
 test('apply in parallel: models first, record chains side by side, index last, progress per write', async () => {
   const { applyAll } = await import('../core/apply.js');
   const p = proposalFromKey();
