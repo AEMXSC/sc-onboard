@@ -23,6 +23,7 @@ import { launch } from '@cloudflare/playwright';
 import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
+import { jpegSize } from '../core/jpeg.js';
 import { ensureFrontdoorHost } from './domain.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
@@ -89,7 +90,10 @@ function candidatePictures(env, name) {
       const bytes = await shot(page);
       const on = shown.filter((d) => d.screenshot === page);
       const boxes = on.map(({ model, box: b }) => `"${model}" at x ${b.x}, y ${b.y}, ${b.w} × ${b.h}`).join('; ');
-      if (bytes) out.push({ caption: `The whole page ${on[0].routes?.[0] ?? page}. Its models: ${boxes}`, ...jpeg(bytes) });
+      const size = bytes && jpegSize(new Uint8Array(bytes));
+      // Claude refuses an image over 8000 px a side or 5 MB: say so instead of sending it
+      if (size && (size.width > 8000 || size.height > 8000 || bytes.byteLength > 5e6)) out.push({ caption: `The page ${on[0].routes?.[0] ?? page} is too large to show (${size.width} × ${size.height} px). Its models: ${boxes}` });
+      else if (bytes) out.push({ caption: `The whole page ${on[0].routes?.[0] ?? page}. Its models: ${boxes}`, ...jpeg(bytes) });
     }
     return out;
   };

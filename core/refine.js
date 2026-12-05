@@ -185,7 +185,7 @@ export function applyPatch(original, patch) {
     if (mp.reason && d) d.reason = mp.reason;
     if (mp.rename && mp.rename !== m.name && m.namedBy === 'stardust') ignored.push(`${m.name}: named in Stardust, kept`);
     else if (mp.rename && mp.rename !== m.name) {
-      if (!NAME.test(mp.rename) || p.models.some((x) => x.name === mp.rename)) { ignored.push(`${m.name}: can't rename to "${mp.rename}"`); continue; }
+      if (!NAME.test(mp.rename) || p.models.some((x) => x.name === mp.rename || (x.name !== m.name && x.folder === plural(mp.rename)))) { ignored.push(`${m.name}: can't rename to "${mp.rename}"`); continue; }
       p = renameModel(p, m.name, mp.rename);
       applied.push(`model ${mp.name} → ${mp.rename}`);
     }

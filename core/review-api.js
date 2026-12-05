@@ -3,7 +3,8 @@
  * Same instructions and patch schema as the CLI path; the answer comes back through one tool (newer
  * models don't take a forced tool_choice, so the instructions ask for it), then is checked and
  * applied by applyPatch. More than GROUP models are reviewed in groups, side by side; `images`
- * (decisions) => [{ caption, media_type, data }] adds pictures of the candidates (the hosted runner's crops).
+ * (decisions) => [{ caption, media_type, data }] adds pictures of the candidates (the hosted runner's crops;
+ * a caption without data is sent as text). A group that fails is reported in `ignored`; the others are kept.
  */
 import { PATCH_SCHEMA, REVIEW_SYSTEM, applyPatch, dedupeRenames, groupCandidates, summarize } from './refine.js';
 
@@ -22,17 +23,19 @@ export async function reviewWithApi(proposal, { apiKey, model = REVIEW_MODEL, fe
   const worker = async () => {
     while (next < groups.length) {
       const i = next++;
-      answers[i] = await ask(proposal, groups[i], { apiKey, model, fetchFn, log, images });
+      answers[i] = await ask(proposal, groups[i], { apiKey, model, fetchFn, log, images }).catch((error) => ({ error, usage: error.usage ?? {} }));
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, groups.length) }, worker));
+  if (answers.length && answers.every((a) => a.error)) throw answers[0].error;
   // one group after another, so a rename can't take a name an earlier group gave
   let p = proposal; const applied = []; const ignored = []; const usage = { input_tokens: 0, output_tokens: 0 };
-  for (const a of answers) {
+  answers.forEach((a, i) => {
+    usage.input_tokens += a.usage.input_tokens ?? 0; usage.output_tokens += a.usage.output_tokens ?? 0;
+    if (a.error) { ignored.push(`Group ${i + 1} of ${groups.length} wasn't reviewed: ${a.error.message}`); return; }
     const r = applyPatch(p, dedupeRenames(a.patch, p.models.map((m) => m.name)));
     p = r.proposal; applied.push(...r.applied); ignored.push(...r.ignored);
-    usage.input_tokens += a.usage.input_tokens ?? 0; usage.output_tokens += a.usage.output_tokens ?? 0;
-  }
+  });
   const costUsd = (usage.input_tokens * USD_PER_MTOK.input + usage.output_tokens * USD_PER_MTOK.output) / 1e6;
   return { proposal: p, applied, ignored, costUsd, usage };
 }
@@ -55,13 +58,17 @@ Answer only by calling the patch tool, once.`,
   });
   let res = await call(pictures.length ? [{ type: 'text', text }, ...pictures.flatMap((x) => [
     { type: 'text', text: x.caption },
-    { type: 'image', source: { type: 'base64', media_type: x.media_type, data: x.data } },
+    ...(x.data ? [{ type: 'image', source: { type: 'base64', media_type: x.media_type, data: x.data } }] : []),
   ])] : text);
   // a picture Claude won't take (too large, unreadable) shouldn't cost the review
-  if (res.status === 400 && pictures.length) { log('Claude refused the pictures; reviewing from text only'); res = await call(text); }
+  if (res.status === 400 && pictures.some((x) => x.data)) {
+    const why = (await res.json().catch(() => ({}))).error?.message ?? 'HTTP 400';
+    log(`Claude refused the pictures (${why}); reviewing from text only`);
+    res = await call(text);
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Claude API: ${body.error?.message ?? `HTTP ${res.status}`}`);
   const patch = body.content?.find((c) => c.type === 'tool_use')?.input;
-  if (!patch) throw new Error('Claude returned no review');
+  if (!patch) throw Object.assign(new Error('Claude returned no review'), { usage: body.usage });
   return { patch, usage: body.usage ?? {} };
 }
