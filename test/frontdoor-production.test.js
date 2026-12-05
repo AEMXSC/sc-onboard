@@ -213,8 +213,14 @@ test('coverageOf: records and SC Studio fields marked, of those the bindings exp
 test('coverage beacon: the latest per route for 7 days, only for routes with bindings, at most 20 KB, never cached', async () => {
   const w = world();
   const puts = [];
-  w.env.KV.put = async (k, v, o) => { puts.push([k, JSON.parse(v), o]); };
-  const send = (body) => w.go('/.sc-frontdoor/coverage', { method: 'POST', body: JSON.stringify(body) });
+  const kv = new Map();
+  const config = w.env.KV.get;
+  w.env.KV.get = async (k, type) => (k.startsWith('coverage:') ? (kv.has(k) ? JSON.parse(kv.get(k)) : null) : config(k, type));
+  w.env.KV.put = async (k, v, o) => { puts.push([k, JSON.parse(v), o]); kv.set(k, v); };
+  const send = (body) => {
+    const text = JSON.stringify(body);
+    return w.go('/.sc-frontdoor/coverage', { method: 'POST', body: text, headers: { 'Content-Length': String(Buffer.byteLength(text)) } });
+  };
   const res = await send({ path: '/', records: { found: 1, expected: 2 }, fields: { found: 3, expected: 4 }, missing: ['/r/hero/title'], extra: 'x' });
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
@@ -226,21 +232,63 @@ test('coverage beacon: the latest per route for 7 days, only for routes with bin
   assert.deepEqual({ ...value, at: null }, { records: { found: 1, expected: 2 }, fields: { found: 3, expected: 4 }, missing: ['/r/hero/title'], at: null });
   assert.equal((await send({ path: '/about', records: { found: 1, expected: 1 } })).status, 403, 'a route without bindings');
   assert.equal((await send({ path: '/', missing: ['x'.repeat(21 * 1024)] })).status, 413);
+  const chunked = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"path":"/"}')); c.close(); } });
+  assert.equal((await w.go('/.sc-frontdoor/coverage', { method: 'POST', body: chunked, duplex: 'half' })).status, 411, 'no Content-Length');
   assert.equal(puts.length, 1);
+  assert.equal((await send({ path: '/', records: { found: 2, expected: 2 } })).status, 204);
+  assert.equal(puts.length, 1, 'a second beacon within 60 s is not written');
+  kv.set(`coverage:${HOST}:/`, JSON.stringify({ ...value, at: new Date(Date.now() - 61_000).toISOString() }));
+  await send({ path: '/', records: { found: 2, expected: 2 } });
+  assert.equal(puts.length, 2, 'one older than 60 s is replaced');
   assert.equal(w.appCalls().length, 0, 'never sent on to the app');
   assert.equal(w.store.size, 0);
   const page = await (await w.go('/', { headers: { Cookie: 'sid=1' } })).text();
   assert.match(page, /id="sc-frontdoor" data-site="aemxsc\/onboard-x" data-route="\/"/, 'a page with bindings asks the browser for its coverage');
 });
 
+test('MARK: the beacon is for the page it was served with; after a client-side navigation, none is sent', async () => {
+  const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
+  const run = (pathname) => {
+    const timers = [];
+    const sent = [];
+    const el = (path, prop) => ({ getAttribute: (a) => (a === 'data-content-path' ? path : prop), parentElement: { closest: () => ({ getAttribute: () => '/r/hero' }) } });
+    const g = {
+      document: {
+        getElementById: () => ({ textContent: JSON.stringify([{ dom: 'h1', path: '/r/hero', field: 'title', top: true, aue: 'text', sample: 'x' }]), dataset: { site: 'a/b', route: '/pricing' } }),
+        querySelector: () => null,
+        createElement: () => ({}),
+        head: { append() {} },
+        body: { querySelectorAll: () => [], append() {} },
+        documentElement: {},
+        querySelectorAll: (s) => (s === '[data-content-path]' ? [el('/r/hero')] : s === '[data-aue-prop]' ? [el(null, 'title')] : []),
+      },
+      location: { pathname },
+      navigator: { sendBeacon: (u, b) => { sent.push([u, JSON.parse(b)]); return true; } },
+      addEventListener() {},
+      setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; },
+      clearTimeout() {},
+      MutationObserver: class { observe() {} disconnect() {} },
+    };
+    new Function(...Object.keys(g), src)(...Object.values(g));
+    timers.filter(([, ms]) => ms === 15000).forEach(([fn]) => fn());
+    return sent;
+  };
+  const sent = run('/pricing/');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], ['/.sc-frontdoor/coverage', { path: '/pricing', records: { found: 1, expected: 1 }, fields: { found: 1, expected: 1 }, missing: [] }]);
+  assert.deepEqual(run('/about'), []);
+});
+
 test('verifyCoverage: each bound route in the browser until its marks stop growing; saved and logged', async () => {
   const puts = [];
   const kv = { put: async (k, v, o) => { puts.push([k, JSON.parse(v), o]); } };
-  const counts = [1, 2, 2];
+  const counts = [0, 0, 1, 2, 2];
+  const idle = [];
   const visited = [];
   const page = () => ({
     goto: async (u) => { visited.push(u); if (u.endsWith('/broken')) throw new Error('net::ERR_NAME_NOT_RESOLVED\nmore'); },
     evaluate: async (fn) => (fn.name === 'markedCount' ? counts.shift() : { paths: ['/r/hero'], fields: [['/r/hero', 'title']] }),
+    waitForLoadState: async (state) => { idle.push(state); },
     waitForTimeout: async () => {},
     close: async () => {},
   });
@@ -250,7 +298,8 @@ test('verifyCoverage: each bound route in the browser until its marks stop growi
   const lines = await verifyCoverage(HOST, { '/': bound, '/empty': [], '/broken': bound }, { launch: async () => browser, kv });
   assert.deepEqual(lines, ['coverage /: 1/2 records', "coverage /broken: couldn't check (net::ERR_NAME_NOT_RESOLVED)"]);
   assert.deepEqual(visited, [`https://${HOST}/`, `https://${HOST}/broken`]);
-  assert.equal(counts.length, 0, 'polled until the count stopped growing');
+  assert.equal(counts.length, 0, 'polled past no marks yet, until the count stopped growing');
+  assert.deepEqual(idle, ['networkidle'], 'waited for the network first');
   assert.equal(puts.length, 1);
   assert.equal(puts[0][0], `coverage:${HOST}:/`);
   assert.deepEqual(puts[0][1].fields, { found: 1, expected: 2 });

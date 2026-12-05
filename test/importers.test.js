@@ -215,6 +215,23 @@ test('dom: a field whose text changed between two reads of the page is left out,
   assert.equal(p.decisions.find((x) => x.model === 'ticker').decision, 'skip', 'a model with nothing left is skipped');
 });
 
+test('dom: a record shown on two routes keeps every field bound on both when a field in the middle is changing', () => {
+  const page = (route) => {
+    const section = { selector: 'main > section.promo', signature: 'section.promo' };
+    const el = (tag, cls, text, extra = {}) => ({
+      selector: `main > section.promo > ${tag}.${cls}`, tag, cls, landmark: 'main', kind: 'text', text, section, item: null, rel: `${tag}.${cls}`, box: { x: 0, y: 0, w: 300, h: 40 }, ...extra,
+    });
+    const elements = [el('h2', 'promo-title', 'Free delivery this week'), el('p', 'promo-count', 'Ends in 3 hours', { changing: true }), el('p', 'promo-note', 'On orders over $75')];
+    return { route, title: route, screenshot: 'screenshots/1.jpg', elements, rawText: elements.map((e) => e.text).join(' ') };
+  };
+  const p = importDom({ url: 'http://x.test/', endpoints: [], routes: [page('/'), page('/about')] }, site);
+  assert.deepEqual(validateProposal(p), []);
+  const bound = (route) => p.bindings.filter((b) => b.route === route).map((b) => b.selector).sort();
+  const want = ['main > section.promo > h2.promo-title', 'main > section.promo > p.promo-note'];
+  assert.deepEqual(bound('/'), want);
+  assert.deepEqual(bound('/about'), want, 'the copy on /about keeps the field after the changing one');
+});
+
 test('dom: a split-out model gets its own folder, so renaming it leaves the parent record where it is', async () => {
   const { applyPatch } = await import('../core/refine.js');
   const p = importDom(logoWall(20), site);

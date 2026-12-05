@@ -360,9 +360,9 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
       }
       // the same record shown on other routes (deduped copies): bind each copy's elements too
       for (const c of r.copies.slice(1).filter((x) => x.type === r.type)) {
-        c.obs.forEach((o, i) => {
+        c.obs.forEach((o) => {
           const f = m.fieldOf.get(o.key);
-          if (f && !o.hidden && r.obs[i]) proposal.bindings.push({ route: c.route, selector: o.el.selector, ...(o.el.ssrSelector ? { ssr: o.el.ssrSelector } : {}), path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
+          if (f && !o.hidden && r.obs.some((x) => x.key === o.key)) proposal.bindings.push({ route: c.route, selector: o.el.selector, ...(o.el.ssrSelector ? { ssr: o.el.ssrSelector } : {}), path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
         });
       }
     }
