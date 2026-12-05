@@ -13,7 +13,8 @@
 // with Cloudflare Browser Rendering and R2).
 
 const MAX_ROUTES = 12;
-const IDLE_MS = 8000; // how long to wait for a loaded page to go quiet
+const IDLE_MS = 3000; // how long to wait for a loaded page to go quiet
+const PARALLEL = 3; // pages read at once
 const SETTLE_MS = 800;
 
 /**
@@ -232,11 +233,11 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
   const endpoints = new Map();
   const queue = [start.pathname.replace(/\/+$/, '') || '/'];
   const known = new Set(queue);
-  try {
-    while (queue.length && routes.length < maxRoutes) {
-      const route = queue.shift();
-      const target = new URL(route, start.origin).href;
-      const page = await context.newPage();
+  /** One page: read it, with JavaScript and without. Returns what it found, or null (skipped). */
+  const readPage = async (route) => {
+    const target = new URL(route, start.origin).href;
+    const page = await context.newPage();
+    try {
       page.on('response', async (res) => {
         const type = res.headers()['content-type'] ?? '';
         const req = res.request();
@@ -256,13 +257,11 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
         await page.waitForLoadState('networkidle', { timeout: IDLE_MS }).catch(() => {});
       } catch (e) {
         await log(`skip ${route}: ${String(e.message).split('\n')[0]}`);
-        await page.close();
-        continue;
+        return null;
       }
       if (!res || !res.ok()) {
         await log(`skip ${route}: HTTP ${res?.status() ?? 'no response'}`);
-        await page.close();
-        continue;
+        return null;
       }
       await page.waitForTimeout(SETTLE_MS);
       const inv = await page.evaluate(inventory, annotations.filter((a) => a.route === route));
@@ -270,16 +269,29 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
       // the same elements in the server's HTML (JavaScript off), for the front door
       const plain = await noJs.newPage();
       await plain.goto(target, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
-      const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : (e.kind === 'rich' ? e.text : e.text), src: e.kind === 'image' ? e.src : null }))).catch(() => []);
+      const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : e.text, src: e.kind === 'image' ? e.src : null }))).catch(() => []);
       await plain.close();
       inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
-      const shot = `screenshots/${routes.length + 1}.jpg`;
-      await store.put(shot, await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 }));
+      const picture = await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 });
       const raw = await (await fetchFn(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
-      routes.push({ route, title: inv.title, screenshot: shot, elements: inv.elements, sc: inv.sc, rawText: textWithoutJs(raw) });
-      log(`read ${route}: ${inv.elements.length} elements`);
-      for (const r of nextRoutes(inv.links, start.origin, known)) { known.add(r); queue.push(r); }
-      await page.close();
+      return { route, inv, picture, rawText: textWithoutJs(raw) };
+    } finally {
+      await page.close().catch(() => {});
+    }
+  };
+  try {
+    // a few pages at a time; results are kept in link order, so page numbers and screenshots stay stable
+    while (queue.length && routes.length < maxRoutes) {
+      const wave = queue.splice(0, Math.min(PARALLEL, maxRoutes - routes.length));
+      const read = await Promise.all(wave.map(readPage));
+      for (const p of read) {
+        if (!p || routes.length >= maxRoutes) continue;
+        const shot = `screenshots/${routes.length + 1}.jpg`;
+        await store.put(shot, p.picture);
+        routes.push({ route: p.route, title: p.inv.title, screenshot: shot, elements: p.inv.elements, sc: p.inv.sc, rawText: p.rawText });
+        await log(`read ${p.route}: ${p.inv.elements.length} elements`);
+        for (const r of nextRoutes(p.inv.links, start.origin, known)) { known.add(r); queue.push(r); }
+      }
     }
   } finally {
     await browser.close();
