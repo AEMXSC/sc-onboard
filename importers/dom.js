@@ -15,7 +15,7 @@
  */
 import { emptyProposal, slugify } from '../core/proposal.js';
 import { aueType, objectSchema } from '../core/schema-map.js';
-import { norm } from '../core/values.js';
+import { norm, originalImage } from '../core/values.js';
 import { camel, classesOf, fieldName, inferKind, modelName, plural, storedValue, unique } from './infer.js';
 import { propertyFor } from './stardust-names.js';
 
@@ -86,7 +86,7 @@ function observe(unit, origin) {
   for (const el of unit.elements) {
     const k = unit.isItem ? el.item.rel : el.rel;
     if (el.kind === 'image') {
-      obs.push({ key: `${k}|image`, source: 'image', value: el.src, el });
+      obs.push({ key: `${k}|image`, source: 'image', value: originalImage(el.src), el });
       if (el.alt && !texts.has(el.alt)) obs.push({ key: `${k}|alt`, source: 'text', value: el.alt, el, role: 'alt' });
     } else if (el.kind === 'rich') {
       obs.push({ key: `${k}|rich`, source: 'rich', value: el.html, el });
@@ -296,7 +296,10 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
       const slugBase = r.detailRoute?.split('/').filter(Boolean).at(-1)
         ?? (r.link ? new URL(r.link).pathname.split('/').filter(Boolean).at(-1) : null)
         ?? (type === 'page' ? (r.route === '/' ? 'home' : slugify(r.route)) : null)
-        ?? (m.kind === 'singleton' ? 'default' : slugify(titleObs?.value?.replace(/<[^>]+>/g, '')));
+        ?? (m.kind === 'singleton' ? 'default' : null)
+        ?? (titleObs ? slugify(titleObs.value.replace(/<[^>]+>/g, '')) : null)
+        // no title: named after its image file ("arnel-hasanovic-…-unsplash")
+        ?? slugify(String(r.obs.find((o) => o.source === 'image')?.value ?? '').split('?')[0].split('/').at(-1).replace(/\.[a-z0-9]+$/i, ''));
       let path = `${root}/${folder}/${slugify(slugBase)}`;
       for (let i = 2; usedPaths.has(path); i += 1) path = `${root}/${folder}/${slugify(slugBase)}-${i}`;
       usedPaths.add(path);

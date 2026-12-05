@@ -331,3 +331,38 @@ test('review over the API: answer through the patch tool, checked patch, cost fr
   await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: '', fetchFn }), /No Claude API key/);
   await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'bad key' } }, { status: 401 }) }), /bad key/);
 });
+
+test('apply in parallel: models first, record chains side by side, index last, progress per write', async () => {
+  const { applyAll } = await import('../core/apply.js');
+  const p = proposalFromKey();
+  const ops = planApply(p, { buildIndex: true, assets: 'keep' });
+  const order = [];
+  let inFlight = 0; let peak = 0;
+  const ew = async (url, init) => {
+    inFlight += 1; peak = Math.max(peak, inFlight);
+    await new Promise((r) => { setTimeout(r, 2); });
+    inFlight -= 1;
+    order.push(url.includes('/.da/forms/schemas/') ? 'model' : url.endsWith('query.json') ? 'index' : 'record');
+    return new Response('', { status: 201 });
+  };
+  const seen = [];
+  const results = await applyAll(ops, ew, { concurrency: 4, onProgress: (x) => seen.push(x) });
+  assert.equal(results.length, ops.length);
+  assert.ok(results.every((r) => r.ok));
+  assert.equal(seen.at(-1).done, ops.length);
+  assert.equal(seen.at(-1).total, ops.length);
+  assert.ok(order.lastIndexOf('model') < order.indexOf('record'), 'every model before any record');
+  assert.deepEqual(order.slice(-2), ['index', 'index'], 'the index last');
+  assert.ok(peak > 1 && peak <= 4, `ran in parallel within the limit (peak ${peak})`);
+  const failing = async (url, init) => new Response('', { status: url.includes('/work-boots') && init.method === 'PUT' ? 500 : 201 });
+  const r2 = await applyAll(ops, failing, { concurrency: 2 });
+  assert.ok(r2.some((r) => !r.ok));
+  assert.ok(!r2.some((r) => r.label.startsWith('build')), 'no index after a failure');
+});
+
+test('the original image behind Next.js and Vercel image optimizers', async () => {
+  const { originalImage } = await import('../core/values.js');
+  assert.equal(originalImage('https://x.test/_next/image?url=https%3A%2F%2Fimages.ctfassets.net%2Fa%2Fb.jpg%3Fw%3D600&w=1600&q=75'), 'https://images.ctfassets.net/a/b.jpg?w=600');
+  assert.equal(originalImage('https://x.test/_next/image?url=%2Fimg%2Fhero.png&w=800&q=75'), 'https://x.test/img/hero.png');
+  assert.equal(originalImage('https://x.test/img/hero.png'), 'https://x.test/img/hero.png');
+});

@@ -226,3 +226,46 @@ export async function runApply(ops, fetchFn, { log = () => {}, download = fetch,
   }
   return results;
 }
+
+/** Runs async jobs, at most `limit` at a time. Stops starting new ones once `stop()` is true. */
+async function pool(jobs, limit, stop) {
+  const queue = [...jobs];
+  const workers = Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length && !stop()) await queue.shift()();
+  });
+  await Promise.all(workers);
+}
+
+/**
+ * Does the writes in parallel where they don't depend on each other: models first, then each
+ * record's own chain (its images, the record, its publish) beside the others, then the index once
+ * everything else worked. `onProgress({ done, total, label, ok })` after every write.
+ */
+export async function applyAll(ops, fetchFn, { concurrency = 6, onProgress = () => {}, log = () => {}, ...opts } = {}) {
+  const total = ops.length;
+  const results = [];
+  let done = 0;
+  let failed = false;
+  const tracked = (line) => {
+    log(line);
+    const m = /^(ok {2}|FAIL) ?\S* (.*)$/.exec(line);
+    if (m) { done += 1; onProgress({ done, total, label: m[2], ok: m[1].startsWith('ok') }); }
+  };
+  const chain = async (part) => {
+    const rs = await runApply(part, fetchFn, { ...opts, log: tracked });
+    results.push(...rs);
+    if (rs.length !== part.length || rs.some((r) => !r.ok)) failed = true;
+  };
+  const models = ops.filter((o) => o.op === 'model');
+  const index = ops.filter((o) => o.op === 'index');
+  const chains = new Map();
+  for (const o of ops.filter((x) => x.op !== 'model' && x.op !== 'index')) {
+    const key = o.record ?? o.label.replace(/^\S+ /, '');
+    if (!chains.has(key)) chains.set(key, []);
+    chains.get(key).push(o);
+  }
+  await pool(models.map((m) => () => chain([m])), concurrency, () => failed);
+  if (!failed) await pool([...chains.values()].map((c) => () => chain(c)), concurrency, () => failed);
+  if (!failed && index.length) await chain(index);
+  return results;
+}

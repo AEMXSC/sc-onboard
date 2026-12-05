@@ -1,7 +1,21 @@
-# SC Onboard front door. `sc-onboard frontdoor <run>` writes config.json, then:
-#   npx wrangler dev        try it locally (http://localhost:8787)
-#   npx wrangler deploy     put it on your Cloudflare account (wrangler login first)
+# SC Onboard front door: one Worker for every onboarded site. Each site's config is in KV
+# (frontdoor:<host>), written by the hosted runner on Apply; each site gets its own custom domain
+# onboard-<customer>.aemxsc.com. DEFAULT_HOST serves on workers.dev until a custom domain exists.
+#   npx wrangler deploy
 name = "sc-onboard-frontdoor"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+
+[[kv_namespaces]]
+binding = "KV"
+id = "7cc94140a9034ddebe75d8d7e439ade7"
+
+[vars]
+DEFAULT_HOST = "onboard-contentful.aemxsc.com"
+
+# each onboarded site's own address (custom domains on aemxsc.com; the hosted runner adds new
+# ones through the Cloudflare API once it has a scoped token)
+routes = [
+  { pattern = "onboard-contentful.aemxsc.com", custom_domain = true },
+]

@@ -262,8 +262,8 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
       const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : (e.kind === 'rich' ? e.text : e.text), src: e.kind === 'image' ? e.src : null }))).catch(() => []);
       await plain.close();
       inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
-      const shot = `screenshots/${routes.length + 1}.png`;
-      await store.put(shot, await page.screenshot({ fullPage: true }));
+      const shot = `screenshots/${routes.length + 1}.jpg`;
+      await store.put(shot, await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 }));
       const raw = await (await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
       routes.push({ route, title: inv.title, screenshot: shot, elements: inv.elements, sc: inv.sc, rawText: textWithoutJs(raw) });
       log(`read ${route}: ${inv.elements.length} elements`);

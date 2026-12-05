@@ -44,7 +44,7 @@ export function runOptions(input, { org = 'aemxsc' } = {}) {
   if (/^[A-Za-z]:[\\/]|Program Files/.test(input.root ?? '')) {
     throw new Error('Git Bash turned the --root folder into a Windows path. Write it without the slash: --root my-app');
   }
-  const root = input.root ? `/${slugify(String(input.root).replace(/^\//, ''))}` : `/${slugify(name.replace(/-(com|net|org|io)$/, ''), 40)}`;
+  const root = input.root ? `/${slugify(String(input.root).replace(/^\//, ''))}` : `/${siteNameFor(url.href).replace(/^onboard-/, '')}`;
   return {
     url: url.href, org: site[1], site: site[2], name, root,
     pages: Math.min(Math.max(Number(input.pages) || 12, 1), 40),

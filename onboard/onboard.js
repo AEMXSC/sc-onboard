@@ -301,23 +301,52 @@ function applyOptions(write) {
   return { write, assets: f.assets.value, aemRepo: f.aemRepo.value.trim() || undefined, publish: f.publish.checked, buildIndex: f.buildIndex.checked };
 }
 
+/** The write's progress, from the run (the runner updates it about once a second). */
+function progressView(p) {
+  const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+  return h('div', { class: 'progress-block' },
+    h('p', { class: 'progress-line' }, h('strong', {}, `${p.done} of ${p.total} written`), ` · ${pct}%`),
+    h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(p.total), 'aria-valuenow': String(p.done), 'aria-label': 'Writing to Experience Workspace' }, h('span', { style: { width: `${pct}%` } })),
+    h('p', { class: 'note' }, p.label ?? ''));
+}
+
 async function applyCall(write) {
   const plan = $('apply-plan');
-  plan.replaceChildren(h('p', { class: 'note' }, write ? 'Writing…' : 'Checking…'));
+  const lock = (on) => { $('apply-write').disabled = on || !write; $('apply-check').disabled = on; };
+  lock(true);
+  plan.replaceChildren(write ? progressView({ done: 0, total: 0, label: 'Starting…' }) : h('p', { class: 'note' }, 'Checking…'));
+  let poll = null;
+  if (write) {
+    poll = setInterval(async () => {
+      const run = await api(`/api/runs/${state.current}`).catch(() => null);
+      if (run?.applying) plan.replaceChildren(progressView(run.applying));
+    }, 1500);
+  }
   try {
-    const headers = state.token ? { Authorization: `Bearer ${state.token}` } : {};
-    const r = await api(`/api/runs/${state.current}/apply`, { method: 'POST', headers, body: JSON.stringify(applyOptions(write)) });
-    const rows = r.dryRun ? r.ops.map((o) => h('tr', {}, h('td', {}, o.op), h('td', {}, o.label)))
-      : r.results.map((x) => h('tr', {}, h('td', {}, x.ok ? 'done' : `failed ${x.status}`), h('td', {}, x.label)));
+    const r = await api(`/api/runs/${state.current}/apply`, { method: 'POST', body: JSON.stringify(applyOptions(write)) });
+    clearInterval(poll);
+    if (r.dryRun) {
+      const counts = r.ops.reduce((m, o) => ({ ...m, [o.op]: (m[o.op] ?? 0) + 1 }), {});
+      plan.replaceChildren(
+        h('p', { class: 'note' }, r.log?.[0] ?? ''),
+        h('p', {}, Object.entries(counts).map(([op, n]) => `${n} ${op}${n === 1 ? '' : 's'}`).join(' · ')),
+        h('details', {}, h('summary', {}, 'Every write'), h('table', { class: 'table' }, h('tbody', {}, r.ops.map((o) => h('tr', {}, h('td', {}, o.op), h('td', {}, o.label)))))),
+      );
+      $('apply-write').disabled = false;
+      $('apply-check').disabled = false;
+      return;
+    }
+    const failed = r.results.filter((x) => !x.ok);
     plan.replaceChildren(
-      h('p', { class: 'note' }, r.log?.[0] ?? ''),
-      h('table', { class: 'table' }, h('tbody', {}, rows)),
-      h('p', { class: 'note' }, 'To open these records in SC Studio and list the app as a channel, run this from AEMXSC/sc-studio:'),
-      h('pre', { class: 'log' }, r.setupSite),
+      h('p', { class: failed.length ? 'alert' : 'note' }, failed.length ? `Stopped: ${failed.length} write${failed.length === 1 ? '' : 's'} failed` : `Done: ${r.results.length} writes.`),
+      failed.length ? h('ul', { class: 'changes' }, failed.map((x) => h('li', {}, `${x.status} ${x.label}`))) : null,
+      r.frontdoor ? h('p', {}, 'Front door: ', h('a', { href: r.frontdoor, target: '_blank', rel: 'noopener' }, r.frontdoor)) : null,
     );
-    $('apply-write').disabled = !r.dryRun;
-    if (!r.dryRun) await refreshRun();
+    $('apply-check').disabled = false;
+    await refreshRun();
   } catch (e) {
+    clearInterval(poll);
+    lock(false);
     plan.replaceChildren(h('p', { class: 'alert' }, e.message));
   }
 }

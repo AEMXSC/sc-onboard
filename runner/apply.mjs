@@ -8,7 +8,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { checkExisting, planApply, runApply } from '../core/apply.js';
+import { applyAll, checkExisting, planApply } from '../core/apply.js';
 import { approved } from '../core/proposal.js';
 import { readJson, runDir } from './pipeline.mjs';
 
@@ -81,7 +81,7 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
     if (!aem) throw new Error('AEM Assets needs an AEM token for that author (Settings, or AEM_TOKEN; e.g. its Developer Console local development token)');
     aemFetch = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${aem}` } });
   }
-  const results = await runApply(ops, fetchFn, { log, aemFetch, sourceBus });
+  const results = await applyAll(ops, fetchFn, { log, aemFetch, sourceBus });
   const ok = results.every((r) => r.ok) && results.length === ops.length;
   const run = await readJson(join(dir, 'run.json'), {});
   run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`), backupDir };

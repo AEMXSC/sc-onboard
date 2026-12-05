@@ -15,7 +15,7 @@
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { launch } from '@cloudflare/playwright';
-import { checkExisting, planApply, runApply } from '../core/apply.js';
+import { applyAll, checkExisting, planApply } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
@@ -120,9 +120,9 @@ async function api(request, env, parts) {
     await env.RUNS.put(key('proposal.json'), JSON.stringify(p, null, 1));
     return json({ ok: true });
   }
-  if (sub === 'screenshots' && request.method === 'GET' && /^\d+\.png$/.test(file ?? '')) {
+  if (sub === 'screenshots' && request.method === 'GET' && /^\d+\.(png|jpg)$/.test(file ?? '')) {
     const o = await env.RUNS.get(key(`screenshots/${file}`));
-    return o ? new Response(o.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
+    return o ? new Response(o.body, { headers: { 'Content-Type': file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
   }
   if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
   if (sub === 'pr') return json({ error: 'Code changes run on your computer for now: sc-onboard pr <run> (the GitHub App is next).' }, 501);
@@ -137,18 +137,38 @@ async function apply(request, env, name, token) {
   const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew' });
   const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
   if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: 'Channels for the front door are set when you apply.' });
+  // one write at a time per run: a second press while one runs is refused
+  const runKey = `runs/${name}/run.json`;
+  const before = await readJson(env.RUNS, runKey);
+  if (before?.applying && Date.now() - Date.parse(before.applying.at) < 10 * 60 * 1000) return json({ error: 'This run is already being written' }, 409);
+  const progress = async (p) => {
+    const r = await readJson(env.RUNS, runKey);
+    await env.RUNS.put(runKey, JSON.stringify({ ...r, applying: { at: before.applying?.at ?? new Date().toISOString(), ...p } }, null, 1));
+  };
+  before.applying = { at: new Date().toISOString(), done: 0, total: ops.length, label: 'checking what is there' };
+  await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
   const fetchFn = authed(token);
   const { backups, conflicts } = await checkExisting(ops, fetchFn);
-  if (conflicts.length && !o.overwrite) return json({ error: `These models already exist with a different shape: ${conflicts.join(', ')}` }, 409);
+  if (conflicts.length && !o.overwrite) {
+    delete before.applying;
+    await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
+    return json({ error: `These models already exist with a different shape: ${conflicts.join(', ')}` }, 409);
+  }
   if (Object.keys(backups).length) await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify(backups));
   const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
   const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
-  const results = await runApply(ops, fetchFn, { log: (l) => log.push(l), sourceBus });
+  let last = 0;
+  const results = await applyAll(ops, fetchFn, {
+    log: (l) => log.push(l),
+    sourceBus,
+    onProgress: async (p) => { if (Date.now() - last > 1000 || p.done === p.total) { last = Date.now(); await progress(p); } },
+  });
   const ok = results.length === ops.length && results.every((r) => r.ok);
   // the front door: this site's app and its Edge Delivery pages on one domain, editable in SC Studio
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
   if (ok) await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
-  const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+  const run = await readJson(env.RUNS, runKey);
+  delete run.applying;
   run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`) };
   run.frontdoor = ok ? `https://${host}/` : null;
   if (ok) run.status = 'applied';

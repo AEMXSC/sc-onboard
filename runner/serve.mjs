@@ -123,8 +123,8 @@ async function api(req, res, parts) {
     await writeFile(join(dir, 'proposal.json'), JSON.stringify(p, null, 1));
     return send(res, 200, { ok: true });
   }
-  if (sub === 'screenshots' && req.method === 'GET' && /^\d+\.png$/.test(file ?? '')) {
-    return send(res, 200, await readFile(join(dir, 'screenshots', file)), 'image/png');
+  if (sub === 'screenshots' && req.method === 'GET' && /^\d+\.(png|jpg)$/.test(file ?? '')) {
+    return send(res, 200, await readFile(join(dir, 'screenshots', file)), file.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
   }
   if (sub === 'pr' && req.method === 'POST') {
     const { openPr, prepareChanges } = await import('./pr.mjs');

@@ -32,3 +32,16 @@ test('site names come from the brand', async () => {
   assert.equal(siteNameFor('https://main--wknd-adventures--aemxsc.aem.live/'), 'onboard-wknd-adventures');
   assert.equal(siteNameFor('http://localhost:3200/'), 'onboard-local');
 });
+
+test('front door: Edge Delivery serves its pages, and its code only for its pages', async () => {
+  const { isEds } = await import('../frontdoor/worker.js');
+  const eds = { routes: ['/stories', '/campaigns/spring'] };
+  assert.equal(isEds('/stories', null, eds), true);
+  assert.equal(isEds('/stories/new-tractor', null, eds), true);
+  assert.equal(isEds('/storiesx', null, eds), false);
+  assert.equal(isEds('/', null, eds), false, 'the app keeps everything else');
+  assert.equal(isEds('/scripts/aem.js', 'https://onboard-x.aemxsc.com/stories', eds), true, 'EDS code for an EDS page');
+  assert.equal(isEds('/scripts/aem.js', 'https://onboard-x.aemxsc.com/', eds), false, 'an app page asking for /scripts/ gets the app');
+  assert.equal(isEds('/media_123abc.jpg', 'https://onboard-x.aemxsc.com/campaigns/spring', eds), true);
+  assert.equal(isEds('/stories', null, { routes: [] }), false, 'no EDS routes: all app');
+});

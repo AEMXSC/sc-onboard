@@ -16,7 +16,8 @@
  *   sc-onboard verify <run> [--url <changed app>]   after the PR: parity, SC Studio markup, AI readability after
  *   sc-onboard pr <run> --repo <github owner/repo | local folder> [--app-dir examples/testbed]   prepare the app's changes
  *   sc-onboard pr <run> --open             commit, push and open the PR (after you've looked at the diff)
- *   sc-onboard frontdoor <run> [--origin <app origin>]   config for the front-door Worker (frontdoor/), then npx wrangler dev|deploy
+ *   sc-onboard frontdoor <run> [--origin <app origin>] [--eds-routes stories,campaigns] [--host <host>]
+ *              the shared front door's config for the run's site (KV frontdoor:<site>.aemxsc.com)
  *   sc-onboard serve [--port 4300]          the Onboard screen and its local API
  */
 import { join } from 'node:path';
@@ -74,10 +75,10 @@ ${s.ready ? `Ready. Open the PR with: sc-onboard pr ${target} --open` : 'Not rea
     }
   } else if (command === 'frontdoor') {
     const { writeFrontdoor } = await import('./frontdoor.mjs');
-    const { file, config } = await writeFrontdoor(target, { origin: opt('origin') });
+    const edsRoutes = (opt('eds-routes') ?? '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => (s.startsWith('/') ? s : `/${s}`));
+    const { key, config } = await writeFrontdoor(target, { origin: opt('origin'), edsRoutes, host: opt('host') });
     const n = Object.values(config.routes).reduce((k, b) => k + b.length, 0);
-    console.log(`${file}: ${config.origin} → ${config.site}, ${n} bindings on ${Object.keys(config.routes).length} pages`);
-    console.log('Then, in frontdoor/: npx wrangler dev (local, http://localhost:8787) or npx wrangler deploy (your Cloudflare account)');
+    console.log(`${key}: ${config.origin} → ${config.site}, ${n} bindings on ${Object.keys(config.routes).length} pages; Edge Delivery: ${edsRoutes.join(', ') || 'none'}`);
   } else if (command === 'serve') {
     const { serve } = await import('./serve.mjs');
     await serve({ port: Number(opt('port', 4300)) });

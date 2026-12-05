@@ -249,6 +249,13 @@ button, input, select { font: inherit; color: inherit; }
 .connections .dot.on { background: var(--ok); }
 .warning { padding: 12px 14px; border: 1px solid var(--s2-orange-300, #ffc68a); border-radius: 8px; background: var(--s2-orange-100, #fff1e0); font-size: 13px; }
 
+/* write progress */
+.progress-block { display: grid; gap: 8px; }
+.progress-line { margin: 0; }
+.progress-block .bar { height: 10px; }
+.progress-block .bar > span { background: var(--accent); transition: width 0.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .progress-block .bar > span { transition: none; } }
+
 /* dialog */
 .dialog { width: min(620px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--radius); box-shadow: 0 20px 50px rgb(0 0 0 / 25%); }
 .dialog::backdrop { background: rgb(0 0 0 / 30%); }

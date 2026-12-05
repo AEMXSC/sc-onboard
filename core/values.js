@@ -51,6 +51,17 @@ export const allValues = (map) => new Set([...map.values()].flatMap((s) => [...s
 /** Share of `want` found in `have`. */
 export const overlap = (want, have) => (want.size ? [...want].filter((v) => have.has(v)).length / want.size : 0);
 
+/** The original image behind an image optimizer: /_next/image?url=…, /_vercel/image?url=… */
+export function originalImage(src) {
+  try {
+    const u = new URL(src);
+    if (!/\/_(next|vercel)\/image\/?$/.test(u.pathname) || !u.searchParams.get('url')) return src;
+    return new URL(u.searchParams.get('url'), u.origin).href;
+  } catch {
+    return src;
+  }
+}
+
 /** Data pointer "items/0/question" → leaf name "items[].question". */
 export const leafName = (pointer) => String(pointer).split('/').filter((p) => !/^\d+$/.test(p)).join('[].');
 
