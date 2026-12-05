@@ -56,12 +56,13 @@ async function records(site, paths, tier) {
  */
 const MARK_PATH = '/.sc-frontdoor/mark.js';
 // String.raw: the script's regular expressions keep their backslashes
-const MARK = String.raw`(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
+const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const v=JSON.parse(d.textContent);const site=d.dataset.site;
+const keepSite=()=>{if(site&&!document.querySelector('meta[name="sc:site"]')){const m=document.createElement('meta');m.name='sc:site';m.content=site;document.head.append(m);return true;}return false;};
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
 const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
 const found=()=>{const out=[];if(!want.size)return out;for(const el of document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,div,button,blockquote,figcaption,td')){
 if(el.childElementCount>8)continue;const t=n(el.textContent);const b=want.get(t);if(!b||[...el.children].some((c)=>n(c.textContent)===t))continue;out.push([el,b]);}return out;};
-const mark=()=>{let changed=false;const pairs=[...v.filter((b)=>b.dom).map((b)=>[document.querySelector(b.dom),b]),...found()];
+const mark=()=>{let changed=keepSite();const pairs=[...v.filter((b)=>b.dom).map((b)=>[document.querySelector(b.dom),b]),...found()];
 for(const [el,b] of pairs){if(!el)continue;
 const t=n(el.textContent),s=n(b.sample).slice(0,30),val=b.value==null?null:String(b.value);
 const ok=b.text||b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));if(!ok)continue;
@@ -177,8 +178,8 @@ export default {
     if (!bindings.length) marks.push(...(config.known ?? []).map((k) => ({ ...k, top: true, value: null })));
     rewriter = rewriter.on('body', {
       element(body) {
-        if (!marks.length) return;
-        body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_PATH}"></script>`, { html: true });
+        // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
+        body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_PATH}"></script>`, { html: true });
       },
     });
     res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})`);
