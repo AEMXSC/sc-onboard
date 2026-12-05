@@ -10,12 +10,12 @@ import { kindOf, propertyFor } from './schema-map.js';
 const FIELD = /^[a-z][A-Za-z0-9]*$/;
 const SAFE_KINDS = ['text', 'long-text', 'rich-text', 'url', 'enum', 'number', 'date'];
 
-/** What the reviewer sees: models, fields with kinds and sample values, decisions. Small on purpose. */
-export function summarize(p, { samples = 3, chars = 80 } = {}) {
+/** What the reviewer sees: models, fields with kinds and sample values, decisions. Small on purpose. `only`: these models' names. */
+export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
   return {
     app: p.app.url,
     sources: p.sources.map((s) => s.label),
-    models: p.models.map((m) => {
+    models: p.models.filter((m) => !only || only.includes(m.name)).map((m) => {
       const records = p.records.filter((r) => r.model === m.name);
       const d = p.decisions.find((x) => x.model === m.name);
       return {
@@ -42,15 +42,20 @@ export function summarize(p, { samples = 3, chars = 80 } = {}) {
 export const REVIEW_SYSTEM = `You review a content model that a crawler inferred from a web app, before it is
 created in Adobe Experience Workspace as structured content. Authors will edit these models.
 Return a patch matching the JSON schema. For each model worth changing:
-- rename it to what an author would call it: singular, lowercase, dashes (product, blog-post, hero)
-- give it and its fields human titles; rename fields to clear camelCase (headline, ctaLabel)
+- rename it to what a person sees on the page, not what the markup is called: singular, lowercase,
+  dashes (customer-logo, blog-post, hero; never main7, section2 or item)
+- give it and its fields human titles ("Customer logo"); rename fields to clear camelCase (headline, ctaLabel)
 - fix a field's kind only when the samples clearly show it (a price is number, a long paragraph long-text)
 - set decision: "skip" for anything that isn't authored content (cookie banners, legal boilerplate
   repeated everywhere, live data such as stock, hours or prices from a store system, navigation),
   "singleton" for one-off sections, "model" for collections
 - give a one-sentence reason an author understands
 Leave out models and fields that are fine. Never invent fields or values. Keep the names of
-models marked namedBy "stardust": a person confirmed them.`;
+models marked namedBy "stardust": a person confirmed them.
+Images, when there are any, show the candidates as the page renders them: each is a crop of the page's
+screenshot captioned with its model's name, or a whole page's screenshot with each model's box
+(x, y, width × height in pixels) in its caption. Use them to see what each model is; the samples are
+the values. A request may hold only some of the proposal's models: review those.`;
 
 /** The JSON Schema the reviewer must answer with. */
 export const PATCH_SCHEMA = {
@@ -86,6 +91,41 @@ export const PATCH_SCHEMA = {
     },
   },
 };
+
+/** Model names in groups of at most `size`, to review side by side: a page's models together where they fit. */
+export function groupCandidates(p, size = 12) {
+  const pages = new Map();
+  for (const m of p.models) {
+    const d = p.decisions.find((x) => x.model === m.name);
+    const page = d?.screenshot ?? d?.routes?.[0] ?? '';
+    pages.set(page, [...(pages.get(page) ?? []), m.name]);
+  }
+  const groups = [];
+  for (const names of pages.values()) {
+    for (let i = 0; i < names.length; i += size) {
+      const chunk = names.slice(i, i + size);
+      const last = groups.at(-1);
+      if (last && last.length + chunk.length <= size) last.push(...chunk);
+      else groups.push(chunk);
+    }
+  }
+  return groups;
+}
+
+/** A patch whose model renames clash neither with `taken` names nor with each other: name, name-2, name-3. */
+export function dedupeRenames(patch, taken) {
+  const used = new Set(taken);
+  return {
+    ...patch,
+    models: (patch?.models ?? []).map((mp) => {
+      if (!mp.rename || mp.rename === mp.name) return mp;
+      let name = mp.rename;
+      for (let i = 2; used.has(name); i += 1) name = `${mp.rename}-${i}`;
+      used.add(name);
+      return { ...mp, rename: name };
+    }),
+  };
+}
 
 /** Can every value of a field become this kind? Returns the converted values' mapper, or null. */
 function converter(kind, values) {
