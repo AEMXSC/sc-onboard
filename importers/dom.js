@@ -120,6 +120,8 @@ function dedupe(units) {
 }
 
 /** Proposes models, records, bindings and decisions from a crawl. `stardust`: readStardust()'s result, to name models and fields. */
+const LEGAL = /^\/(privacy|privacy-policy|terms|terms-of-(use|service)|tos|cookies?|cookie-policy|legal|imprint|impressum|disclaimer|gdpr|accessibility|accessibility-statement)(\/|$)/i;
+
 export function importDom(capture, { org, site, root, name }, { stardust = null } = {}) {
   const origin = new URL(capture.url).origin;
   const proposal = emptyProposal({ url: capture.url, name, org, site, root });
@@ -215,6 +217,15 @@ function stardustField(stardust, component, el, role) {
   return { name, title: prop.description ?? null, kind: role ? null : prop.kind, options: prop.options };
 }
 
+/** A model name from a record's first heading (its first four words), or null when it has none. */
+function headingName(record) {
+  const h = record.obs.find((o) => /^h[1-4]$/i.test(o.el?.tag ?? '') && String(o.value ?? o.el?.text ?? '').trim());
+  if (!h) return null;
+  const words = String(h.value ?? h.el.text).replace(/<[^>]+>/g, ' ').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const base = words.slice(0, 4).join('-');
+  return base ? `${base}-section` : null;
+}
+
 function buildProposal(proposal, records, refs, live, capture, stardust) {
   const takenModels = new Set();
   const models = new Map();
@@ -223,7 +234,10 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
     const rs = records.filter((r) => r.type === type);
     const sig = rs[0].signature;
     const component = stardust && type !== 'page' ? stardustOf(rs.flatMap((r) => r.obs)) : null;
-    const name = unique(component ?? (type === 'page' ? 'page' : modelName(sig, rs[0].landmark)), takenModels);
+    const fromClasses = modelName(sig, rs[0].landmark);
+    // no meaningful class (Tailwind-only markup): name it after its section's heading, "Our process" → "our-process-section"
+    const fromHeading = fromClasses === slugify(rs[0].landmark ?? '') ? headingName(rs[0]) : null;
+    const name = unique(component ?? (type === 'page' ? 'page' : fromHeading ?? fromClasses), takenModels);
     const isRef = refs.some((x) => x.type === type);
     const kind = type === 'page' || rs.length > 1 || rs[0].isItem || rs[0].detailRoute || isRef ? 'collection' : 'singleton';
     models.set(type, {
@@ -345,16 +359,20 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
   for (const m of models.values()) {
     const first = m.records[0];
     const chrome = m.landmark !== 'main';
+    const routes = [...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))];
+    // only on legal pages (privacy, terms, cookies): boilerplate that usually stays as it is
+    const legal = !chrome && routes.length > 0 && routes.every((r) => LEGAL.test(r));
     proposal.models.push({ name: m.name, title: m.title ?? m.name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), kind: m.kind, folder: plural(m.name), schema: m.schema, fieldSources: Object.fromEntries(Object.keys(m.fields).map((f) => [f, 'dom'])), ...(m.component ? { namedBy: 'stardust' } : {}) });
     proposal.decisions.push({
       id: m.name,
-      decision: chrome ? 'skip' : (m.kind === 'singleton' ? 'singleton' : 'model'),
+      decision: chrome || legal ? 'skip' : (m.kind === 'singleton' ? 'singleton' : 'model'),
       model: m.name,
       reason: chrome ? 'Site header or footer: usually kept in code. Make it a singleton to manage it as content.'
+        : legal ? `Only on legal pages (${routes.join(', ')}): usually kept as they are. Make it a model to manage them as content.`
         : m.name === 'page' ? 'One-off headings, one record per page.'
           : `${m.records.length} ${m.kind === 'singleton' ? 'instance' : 'records'} on ${[...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))].join(', ')}`,
-      confidence: chrome ? 0.6 : m.name === 'page' ? 0.5 : m.kind === 'singleton' ? 0.75 : 0.85,
-      routes: [...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))],
+      confidence: chrome ? 0.6 : legal ? 0.75 : m.name === 'page' ? 0.5 : m.kind === 'singleton' ? 0.75 : 0.85,
+      routes,
       selector: first.elements?.[0]?.selector ?? first.obs[0]?.el.selector,
       screenshot: first.screenshot,
       box: boxOf(first.obs.map((o) => o.el)),

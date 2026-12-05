@@ -242,6 +242,23 @@ async function pool(jobs, limit, stop) {
   await Promise.all(workers);
 }
 
+/**
+ * The writes in the order they must run, for writers working side by side: the models (first), the
+ * records' own chains (an image, its record, its publish stay together) dealt into `groups`, and the
+ * index (last). Each group can run in its own Worker request.
+ */
+export function splitWrites(ops, groups) {
+  const chains = new Map();
+  for (const o of ops.filter((x) => x.op !== 'model' && x.op !== 'index')) {
+    const key = o.record ?? o.label.replace(/^\S+ /, '');
+    if (!chains.has(key)) chains.set(key, []);
+    chains.get(key).push(o);
+  }
+  const shards = Array.from({ length: Math.max(1, Math.min(groups, chains.size)) }, () => []);
+  [...chains.values()].forEach((c, i) => shards[i % shards.length].push(...c));
+  return { models: ops.filter((o) => o.op === 'model'), shards: shards.filter((s) => s.length), index: ops.filter((o) => o.op === 'index') };
+}
+
 /** fetch that tries again after a wait on "not there yet" answers (a site made seconds ago isn't indexed at once). */
 export const retrying = (fetchFn, waits = [3000, 8000, 15000]) => async (url, init) => {
   let res = await fetchFn(url, init);

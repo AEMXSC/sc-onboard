@@ -51,3 +51,8 @@ class_name = "PrBox"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PrBox"]
+
+# Apply writes the records with several requests side by side (each request opens 6 connections at most)
+[[services]]
+binding = "SELF"
+service = "sc-onboard-api"

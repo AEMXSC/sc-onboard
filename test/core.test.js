@@ -401,3 +401,21 @@ test('field names skip syntax highlighters\' classes', async () => {
   for (const c of ['token', 'keyword', 'hljs-string', 'language-js']) assert.equal(meaningful(c), false, c);
   for (const c of ['product-card', 'price-tag', 'hero']) assert.equal(meaningful(c), true, c);
 });
+
+test('splitWrites: models first, record chains whole and spread over groups, index last', async () => {
+  const { splitWrites } = await import('../core/apply.js');
+  const ops = [
+    { op: 'model', label: 'model a' },
+    ...['/r/1', '/r/2', '/r/3'].flatMap((p) => [{ op: 'asset', label: `image ${p}`, record: p }, { op: 'record', label: `record ${p}` }, { op: 'publish', label: `publish ${p}` }]),
+    { op: 'index', label: 'build live index' },
+  ];
+  const { models, shards, index } = splitWrites(ops, 2);
+  assert.equal(models.length, 1);
+  assert.equal(index.length, 1);
+  assert.equal(shards.length, 2);
+  assert.equal(shards.flat().length, 9);
+  // a record's image, record and publish are in the same group, in order
+  const g = shards.find((s) => s.some((o) => o.label === 'record /r/2'));
+  assert.deepEqual(g.filter((o) => o.label.endsWith('/r/2')).map((o) => o.op), ['asset', 'record', 'publish']);
+  assert.equal(splitWrites(ops, 10).shards.length, 3);
+});

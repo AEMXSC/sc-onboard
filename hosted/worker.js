@@ -17,7 +17,7 @@
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { launch } from '@cloudflare/playwright';
-import { applyAll, checkExisting, planApply } from '../core/apply.js';
+import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { ensureFrontdoorHost } from './domain.js';
@@ -134,6 +134,7 @@ async function api(request, env, parts) {
     return o ? new Response(o.body, { headers: { 'Content-Type': file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
   }
   if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
+  if (sub === 'apply-shard' && request.method === 'POST') return applyShard(request, env, name, token);
   // set the site's address up again (after Apply), without writing anything to Experience Workspace
   if (sub === 'address' && request.method === 'POST') {
     const run = await readJson(env.RUNS, key('run.json'));
@@ -181,6 +182,65 @@ async function makeAddress(env, host) {
   }
 }
 
+// a Worker request has 6 connections open at most: the records are written by this many requests side by side
+const WRITERS = 4;
+const shardKey = (name, i) => `runs/${name}/applying-${i}.json`;
+
+/** The writes: models here, the records' chains in WRITERS groups (each its own request), then the index. */
+async function writeAll(env, name, token, ops, { fetchFn, sourceBus, log, progress }) {
+  const { models, shards, index } = splitWrites(ops, env.SELF ? WRITERS : 1);
+  const total = ops.length;
+  let base = 0;
+  let last = 0;
+  const tick = async (done, label) => { if (Date.now() - last > 1000 || done === total) { last = Date.now(); await progress({ done, total, label }); } };
+  const results = await applyAll(models, fetchFn, { log: (l) => log.push(l), sourceBus, onProgress: (p) => tick(p.done, p.label) });
+  base = results.length;
+  if (results.some((r) => !r.ok)) return results;
+  if (!env.SELF) {
+    results.push(...await applyAll(shards.flat(), fetchFn, { log: (l) => log.push(l), sourceBus, onProgress: (p) => tick(base + p.done, p.label) }));
+  } else {
+    await Promise.all(shards.map((_, i) => env.RUNS.delete(shardKey(name, i))));
+    const call = (s, i) => env.SELF.fetch(`https://self/api/runs/${encodeURIComponent(name)}/apply-shard`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ shard: i, ops: s, sourceBus }),
+    }).then(async (r) => {
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`writer ${i + 1}: ${body.error ?? `HTTP ${r.status}`}`);
+      return body;
+    });
+    const work = Promise.allSettled(shards.map(call));
+    let finished = false;
+    work.then(() => { finished = true; });
+    while (!finished) {
+      await Promise.race([work, new Promise((r) => { setTimeout(r, 1500); })]);
+      const states = await Promise.all(shards.map((_, i) => readJson(env.RUNS, shardKey(name, i))));
+      await tick(base + states.reduce((n, s) => n + (s?.done ?? 0), 0), states.find((s) => s?.label)?.label ?? 'writing');
+    }
+    for (const [i, s] of (await work).entries()) {
+      if (s.status === 'fulfilled') { results.push(...s.value.results); log.push(...s.value.log); }
+      else { log.push(`FAIL ${s.reason.message}`); results.push(...shards[i].map((o) => ({ label: o.label, status: 0, ok: false }))); }
+    }
+    await Promise.all(shards.map((_, i) => env.RUNS.delete(shardKey(name, i))));
+  }
+  if (results.some((r) => !r.ok) || !index.length) return results;
+  const n = results.length;
+  results.push(...await applyAll(index, fetchFn, { log: (l) => log.push(l), sourceBus, onProgress: (p) => tick(n + p.done, p.label) }));
+  return results;
+}
+
+/** One writer: a group of record chains, with its progress where the main Apply reads it. */
+async function applyShard(request, env, name, token) {
+  const { shard, ops, sourceBus } = await request.json();
+  if (!Number.isInteger(shard) || !Array.isArray(ops) || ops.some((o) => !['asset', 'record', 'publish'].includes(o.op))) return json({ error: 'Not a group of record writes' }, 400);
+  const log = [];
+  let last = 0;
+  const results = await applyAll(ops, authed(token), {
+    log: (l) => log.push(l),
+    sourceBus,
+    onProgress: async (p) => { if (Date.now() - last > 800 || p.done === p.total) { last = Date.now(); await env.RUNS.put(shardKey(name, shard), JSON.stringify(p)); } },
+  });
+  return json({ results, log });
+}
+
 async function apply(request, env, name, token) {
   const o = await request.json();
   const proposal = await readJson(env.RUNS, `runs/${name}/proposal.json`);
@@ -219,12 +279,7 @@ async function apply(request, env, name, token) {
   if (Object.keys(backups).length) await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify(backups));
   const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
   const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
-  let last = 0;
-  const results = await applyAll(ops, fetchFn, {
-    log: (l) => log.push(l),
-    sourceBus,
-    onProgress: async (p) => { if (Date.now() - last > 1000 || p.done === p.total) { last = Date.now(); await progress(p); } },
-  });
+  const results = await writeAll(env, name, token, ops, { fetchFn, sourceBus, log, progress });
   // the query index is for the app's lists; without it, the records, the front door and SC Studio still work
   const indexOps = new Set(ops.filter((o) => o.op === 'index').map((o) => o.label));
   const needed = ops.filter((o) => !indexOps.has(o.label)).length;

@@ -86,6 +86,7 @@ function showStart() {
 
 async function openRun(name) {
   state.current = name;
+  state.filter = null; // each run opens on its own "To check" (or All)
   state.proposal = null;
   showView('run-view');
   $('run-title').textContent = name;
@@ -220,7 +221,21 @@ function renderCandidates() {
   }
   const kept = p.decisions.filter((d) => d.decision !== 'skip' && d.model);
   const records = (m) => p.records.filter((r) => r.model === m);
-  const cards = [...p.decisions].sort((a, b) => (a.decision === 'skip') - (b.decision === 'skip')).map((d) => {
+  // what to look at: the uncertain calls first, the rest a click away
+  const views = {
+    check: ['To check', (d) => d.confidence < 0.7],
+    kept: ['Kept', (d) => d.decision !== 'skip' && d.model],
+    skipped: ['Set aside', (d) => d.decision === 'skip' || !d.model],
+    all: ['All', () => true],
+  };
+  if (!views[state.filter]) state.filter = p.decisions.some(views.check[1]) ? 'check' : 'all';
+  const shown = p.decisions.filter(views[state.filter][1]);
+  const filters = h('div', { class: 'segmented filters', role: 'group', 'aria-label': 'Show' },
+    Object.entries(views).map(([k, [label, test]]) => h('button', {
+      type: 'button', class: `segment${state.filter === k ? ' is-selected' : ''}`, 'aria-pressed': String(state.filter === k),
+      onclick: () => { state.filter = k; renderCandidates(); },
+    }, `${label} (${p.decisions.filter(test).length})`)));
+  const cards = [...shown].sort((a, b) => (a.decision === 'skip') - (b.decision === 'skip')).map((d) => {
     const m = p.models.find((x) => x.name === d.model);
     const source = m ? Object.values(m.fieldSources ?? {})[0] ?? 'dom' : null;
     const rs = m ? records(m.name) : [];
@@ -245,7 +260,8 @@ function renderCandidates() {
   });
   box.replaceChildren(
     h('p', { class: 'summary-line' }, `${kept.length} models to create, ${p.decisions.length - kept.length} set aside. Change any call before you apply.`),
-    h('div', { class: 'candidates' }, cards),
+    filters,
+    cards.length ? h('div', { class: 'candidates' }, cards) : h('p', { class: 'note' }, 'Nothing here.'),
   );
 }
 

@@ -44,7 +44,7 @@ export function camel(text) {
 // classes that say nothing about content: CSS-in-JS and component-library classes, hashed
 // module classes, and utility classes (Tailwind and the like)
 const MACHINE = /^(Mui|css-|jss\d|sc-|emotion-|chakra-|ant-|ui-|svelte-|astro-|v-|_)|[_-][a-zA-Z0-9]{5,}$|\d{3,}|:|\[/;
-const UTILITY = /^-?(m[trblxy]?|p[trblxy]?|w|h|min|max|text|bg|flex|grid|gap|items|justify|self|content|place|rounded|border|font|leading|tracking|col|row|space|shadow|block|inline|hidden|absolute|relative|fixed|sticky|top|left|right|bottom|inset|z|overflow|opacity|transition|duration|ease|cursor|object|aspect|sm|md|lg|xl|2xl|container|mx|my|px|py|order|basis|grow|shrink|truncate|underline|uppercase|lowercase|capitalize|italic|antialiased|sr)(-|$)/;
+const UTILITY = /^-?(m[trblxy]?|p[trblxy]?|w|h|min|max|text|bg|flex|grid|gap|items|justify|self|content|place|rounded|border|font|leading|tracking|col|row|space|shadow|block|inline|hidden|absolute|relative|fixed|sticky|top|left|right|bottom|inset|z|overflow|opacity|transition|duration|ease|cursor|object|aspect|sm|md|lg|xl|2xl|container|mx|my|px|py|order|basis|grow|shrink|truncate|underline|uppercase|lowercase|capitalize|italic|antialiased|sr|backdrop|ring|outline|fill|stroke|decoration|animate|scale|rotate|translate|skew|origin|select|pointer|scroll|snap|touch|will|appearance|filter|blur|drop|divide|whitespace|line-clamp|size|not|group|peer|dark|hover|focus)(-|$)/;
 
 /** A class a person chose to describe content (not a framework, hash or utility class). */
 // syntax highlighters' classes on code samples (Prism's <span class="token keyword">, highlight.js, Shiki): not content names

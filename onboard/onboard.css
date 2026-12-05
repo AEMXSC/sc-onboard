@@ -285,3 +285,6 @@ button, input, select { font: inherit; color: inherit; }
 .live-shot img { width: 100%; display: block; align-self: start; }
 @media (max-width: 720px) { .live-body { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* the review filter: to check, kept, set aside, all */
+.filters { margin: 0 0 16px; flex-wrap: wrap; }
