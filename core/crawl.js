@@ -15,6 +15,7 @@
 const MAX_ROUTES = 12;
 const IDLE_MS = 3000; // how long to wait for a loaded page to go quiet
 const PARALLEL = 3; // pages read at once
+const BUSY_WAITS = [5000, 15000]; // waits before trying a 429/503 page again
 const SETTLE_MS = 800;
 
 /**
@@ -253,7 +254,14 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
       // loaded, then quiet if it gets quiet: live previews, analytics and sockets keep some apps busy for good
       let res;
       try {
-        res = await page.goto(target, { waitUntil: 'load', timeout: 45000 });
+        // a busy or rate-limited site (429, 503): wait what it asks (else 5 s, then 15 s) and try again
+        for (const wait of [...BUSY_WAITS, null]) {
+          res = await page.goto(target, { waitUntil: 'load', timeout: 45000 });
+          if (!res || ![429, 503].includes(res.status()) || wait == null) break;
+          const asked = Number(res.headers()['retry-after']);
+          await log(`${route}: the site answered ${res.status()}, trying again shortly`);
+          await page.waitForTimeout(Number.isFinite(asked) && asked > 0 ? Math.min(asked * 1000, 30000) : wait);
+        }
         await page.waitForLoadState('networkidle', { timeout: IDLE_MS }).catch(() => {});
       } catch (e) {
         await log(`skip ${route}: ${String(e.message).split('\n')[0]}`);

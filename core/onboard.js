@@ -78,7 +78,12 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
   try {
     await save();
     const cap = await step('crawl', () => crawl(o.url, { maxRoutes: o.pages, log: note, store }));
-    if (!cap.routes.length) throw new Error(`No page of ${o.url} could be read`);
+    if (!cap.routes.length) {
+      const refused = run.log.some((l) => /HTTP (403|429|503)\b/.test(l));
+      throw new Error(refused
+        ? `${new URL(o.url).host} refused the cloud browser (${run.log.find((l) => /HTTP (403|429|503)\b/.test(l)).split(': ').pop()}): its bot protection blocks Cloudflare's Browser Rendering, which SC Onboard reads pages with. The site's owner can allow it (Cloudflare lists it as a verified bot); SC Onboard doesn't get around a site's bot protection.`
+        : `No page of ${o.url} could be read`);
+    }
     const site = { org: o.org, site: o.site, root: o.root, name: o.name, url: o.url };
     let proposal = await step('import', async () => {
       const dom = importDom(cap, site, domOptions);
