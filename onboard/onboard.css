@@ -146,6 +146,7 @@ button, input, select { font: inherit; color: inherit; }
 .badge.proposed { background: var(--s2-orange-100, #fff1e0); color: var(--warn); }
 .badge.applied { background: var(--s2-green-100, #e2f5ec); color: var(--ok); }
 .badge.failed { background: var(--s2-red-100, #ffebe8); color: var(--err); }
+.badge.drift { background: var(--s2-orange-100, #fff1e0); color: var(--warn); }
 .run-meta .badge { height: 20px; padding: 0 8px; font-size: 11px; }
 
 /* main */

@@ -1,0 +1,118 @@
+/*
+ * Drift in the cloud: has an applied run's app changed its own content since the import?
+ *   DriftWorkflow  crawl the app again (its own URL, not the front door) over the bindings' routes,
+ *                  read the published records (da-sc's live tier: no sign-in), compare
+ *                  (core/drift.js), save runs/<name>/drift.json and a summary on run.drift
+ *   takeChange     the person's "Take the app's text": write it to the record and preview it, with
+ *                  Apply's record and publish writes (core/apply.js; publish previews and publishes),
+ *                  with their own sign-in. Nothing else here writes to EW.
+ *   keepChange     "Keep Experience Workspace's": hidden until the app's text changes again
+ */
+import { WorkflowEntrypoint } from 'cloudflare:workers';
+import { launch } from '@cloudflare/playwright';
+import { SC_API, runApply } from '../core/apply.js';
+import { crawl } from '../core/crawl.js';
+import { compareToImport, driftKey, driftReport, withValue } from '../core/drift.js';
+import { approved } from '../core/proposal.js';
+
+const DA_SC = 'https://da-sc.adobeaem.workers.dev';
+const ONCE = { retries: { limit: 0, delay: '1 second' }, timeout: '15 minutes' };
+const BUSY_MS = 20 * 60 * 1000; // a check marked as running longer than this has stopped
+
+const readJson = async (bucket, key) => { const o = await bucket.get(key); return o ? o.json() : null; };
+const r2Store = (bucket, prefix) => ({ put: (key, data) => bucket.put(`${prefix}/${key}`, data) });
+const fail = (message, status) => Object.assign(new Error(message), { status });
+
+/** The published records, by path. One that isn't published (or can't be read) is left out. */
+async function liveRecords({ org, site }, paths) {
+  const data = {};
+  await Promise.all(paths.map(async (path) => {
+    const res = await fetch(`${DA_SC}/live/${org}/${site}${path.split('/').map(encodeURIComponent).join('/')}`);
+    if (res.ok) data[path] = (await res.json()).data;
+  }));
+  return data;
+}
+
+/** drift.json, and its counts on run.drift (the run list's badge). */
+async function saveDrift(env, name, report) {
+  await env.RUNS.put(`runs/${name}/drift.json`, JSON.stringify(report, null, 1));
+  const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+  run.drift = { at: report.at, changed: report.changed.length, missing: report.missing, editedInEw: report.editedInEw };
+  await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
+}
+
+export class DriftWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const { name } = event.payload;
+    const env = this.env;
+    await step.do('check', ONCE, async () => {
+      try {
+        const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+        const p = approved(await readJson(env.RUNS, `runs/${name}/proposal.json`));
+        const now = await crawl(run.url, {
+          launch: () => launch(env.BROWSER),
+          store: r2Store(env.RUNS, `runs/${name}/drift`),
+          maxRoutes: new Set(p.bindings.map((b) => b.route)).size,
+        });
+        const records = await liveRecords(p.site, [...new Set(p.bindings.map((b) => b.path))]);
+        const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
+        await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now), kept));
+      } catch (e) {
+        const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+        const { checking, ...was } = run.drift ?? {};
+        run.drift = { ...was, error: e.message.slice(0, 500), errorAt: new Date().toISOString() };
+        await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
+      }
+    });
+  }
+}
+
+/** Starts a drift check of an applied run (the daily cron, or POST /api/runs/:name/drift). */
+export async function startDrift(env, name) {
+  const key = `runs/${name}/run.json`;
+  const run = await readJson(env.RUNS, key);
+  if (!run) throw fail('No such run', 404);
+  if (run.status !== 'applied') throw fail('Apply the run first', 400);
+  if (run.drift?.checking && Date.now() - Date.parse(run.drift.checking) < BUSY_MS) throw fail('Already checking this run', 409);
+  const { error, errorAt, ...was } = run.drift ?? {};
+  run.drift = { ...was, checking: new Date().toISOString() };
+  await env.RUNS.put(key, JSON.stringify(run, null, 1));
+  await env.DRIFT.create({ id: `drift-${name}-${Date.now()}`, params: { name } });
+}
+
+async function changeOf(env, name, { path, field } = {}) {
+  const report = await readJson(env.RUNS, `runs/${name}/drift.json`);
+  const c = report?.changed.find((x) => x.path === path && x.field === field);
+  if (!c) throw fail('No such change: check for drift again', 404);
+  return { report, c };
+}
+
+/** Writes the app's text to the record, previews and publishes it, as the signed-in person (fetchFn). */
+export async function takeChange(env, name, fetchFn, input) {
+  const { report, c } = await changeOf(env, name, input);
+  const { site } = await readJson(env.RUNS, `runs/${name}/proposal.json`);
+  const url = `${SC_API}/source/${site.org}/${site.site}${c.path}.json`;
+  const res = await fetchFn(url, { cache: 'no-store' });
+  if (!res.ok) throw fail(`Reading ${c.path} returned HTTP ${res.status}`, res.status === 401 ? 401 : 400);
+  const text = await res.text();
+  const doc = JSON.parse(text);
+  if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
+  await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
+  const log = [];
+  const results = await runApply([
+    { op: 'record', label: `record ${c.path}`, url, doc: { metadata: doc.metadata, data: withValue(doc.data, c.field, c.now) } },
+    { op: 'publish', label: `publish ${c.path}`, url },
+  ], fetchFn, { log: (l) => log.push(l) });
+  if (results.length !== 2 || results.some((r) => !r.ok)) throw fail(`The write stopped: ${log.at(-1) ?? 'no answer'}`, 400);
+  await saveDrift(env, name, { ...report, changed: report.changed.filter((x) => x !== c) });
+  return { ok: true, log };
+}
+
+/** Keeps Experience Workspace's value: this change stays hidden until the app shows another text. */
+export async function keepChange(env, name, input) {
+  const { report, c } = await changeOf(env, name, input);
+  const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
+  await env.RUNS.put(`runs/${name}/drift-kept.json`, JSON.stringify([...kept, driftKey(c)]));
+  await saveDrift(env, name, { ...report, changed: report.changed.filter((x) => x !== c) });
+  return { ok: true };
+}

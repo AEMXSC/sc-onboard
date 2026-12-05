@@ -12,23 +12,31 @@
  *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config
  *   POST /api/runs/:name/pr              { repo?, appDir? }: prepare the app's code changes in a container (PrWorkflow)
  *   POST /api/runs/:name/pr/open         commit them on sc/onboard-<run> as the GitHub App and open the PR
+ *   GET  /api/runs/:name/drift           drift.json: what the app changed since the import
+ *   POST /api/runs/:name/drift           check an applied run for drift now (DriftWorkflow; also daily, by cron)
+ *   POST /api/runs/:name/drift/take      { path, field }: write the app's text to the record, as the caller
+ *   POST /api/runs/:name/drift/keep      { path, field }: keep Experience Workspace's, until the app's text changes again
  *   POST /api/frontdoor-errors           { host, path, reason, at } from the front door when it fails open
  * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
  * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
  * The front door's error reports are the exception: accepted only for hosts that have a front door.
+ * The daily drift check (scheduled) has no one's sign-in: it only reads the app and published records.
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { Buffer } from 'node:buffer';
 import { launch } from '@cloudflare/playwright';
 import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
+import { dueRuns } from '../core/drift.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { jpegSize } from '../core/jpeg.js';
 import { ensureFrontdoorHost } from './domain.js';
+import { keepChange, startDrift, takeChange } from './drift.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
 
+export { DriftWorkflow } from './drift.js';
 export { PrWorkflow } from './pr.js';
 export { PrBox } from './pr-box.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
@@ -46,6 +54,12 @@ const r2Store = (bucket, name) => ({ put: (key, data) => bucket.put(`runs/${name
 async function readJson(bucket, key) {
   const o = await bucket.get(key);
   return o ? o.json() : null;
+}
+
+/** Every run's run.json. */
+async function allRuns(env) {
+  const list = await env.RUNS.list({ prefix: 'runs/', delimiter: '/' });
+  return (await Promise.all(list.delimitedPrefixes.map((p) => readJson(env.RUNS, `${p}run.json`)))).filter(Boolean);
 }
 
 /** The caller's EW token, proven against the org (it can list the org in Experience Workspace). */
@@ -143,9 +157,8 @@ async function api(request, env, parts) {
   const token = await ewUser(request, env.ORG);
 
   if (!name && request.method === 'GET') {
-    const list = await env.RUNS.list({ prefix: 'runs/', delimiter: '/' });
-    const runs = await Promise.all(list.delimitedPrefixes.map((p) => readJson(env.RUNS, `${p}run.json`)));
-    return json(runs.filter(Boolean).map(({ log, review, ...r }) => r).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))));
+    const runs = await allRuns(env);
+    return json(runs.map(({ log, review, ...r }) => r).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))));
   }
   if (!name && request.method === 'POST') {
     const input = await request.json();
@@ -225,6 +238,16 @@ async function api(request, env, parts) {
     await env.PR.create({ id: `pr-${name}-${Date.now()}`, params: { name, repo, appDir } });
     return json({ ok: true, preparing: true });
   }
+  if (sub === 'drift' && request.method === 'GET' && !file) {
+    const d = await readJson(env.RUNS, key('drift.json'));
+    return d ? json(d) : json({ error: 'No drift check yet' }, 404);
+  }
+  if (sub === 'drift' && request.method === 'POST' && !file) {
+    await startDrift(env, name);
+    return json({ ok: true, checking: true }, 202);
+  }
+  if (sub === 'drift' && request.method === 'POST' && file === 'take') return json(await takeChange(env, name, authed(token), await request.json()));
+  if (sub === 'drift' && request.method === 'POST' && file === 'keep') return json(await keepChange(env, name, await request.json()));
   return json({ error: 'Not found' }, 404);
 }
 
@@ -382,5 +405,11 @@ export default {
     const out = new Response(res.body, res);
     Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
     return out;
+  },
+  // the daily drift check ([triggers] in wrangler.toml): applied runs, at most 20 a day
+  async scheduled(controller, env) {
+    for (const r of dueRuns(await allRuns(env))) {
+      await startDrift(env, r.name).catch((e) => console.error(`drift ${r.name}: ${e.message}`));
+    }
   },
 };

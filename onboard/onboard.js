@@ -15,7 +15,7 @@ const STUDIO = 'https://da.live/app/aemxsc/sc-studio/studio';
 const STEPS = [['crawl', 'Read the pages'], ['import', 'Propose models'], ['review', "Claude's review"]];
 const DECISIONS = [['model', 'Model'], ['singleton', 'Singleton'], ['skip', 'Skip']];
 
-const state = { runs: [], current: null, run: null, proposal: null, tab: 'candidates', poll: null, token: null };
+const state = { runs: [], current: null, run: null, proposal: null, drift: null, tab: 'candidates', poll: null, token: null };
 
 /** An element: h('p', { class: 'x' }, 'text', child). Strings become text, never HTML. */
 function h(tag, attrs = {}, ...children) {
@@ -68,7 +68,7 @@ async function loadRuns() {
   state.runs = await api('/api/runs');
   $('runs').replaceChildren(...state.runs.map((r) => h('li', {}, h('button', {
     type: 'button', class: 'run', 'aria-current': String(r.name === state.current), onclick: () => openRun(r.name),
-  }, h('span', { class: 'run-name' }, r.name), h('span', { class: 'run-meta' }, badge(r.running ? 'running' : r.status), r.startedAt ? ago(r.startedAt) : '')))));
+  }, h('span', { class: 'run-name' }, r.name), h('span', { class: 'run-meta' }, badge(r.running ? 'running' : r.status), r.drift?.changed > 0 && h('span', { class: 'badge drift', title: `${r.drift.changed} texts changed in the app since the import` }, 'Drift'), r.startedAt ? ago(r.startedAt) : '')))));
   if (!state.runs.length) $('runs').append(h('li', { class: 'note' }, 'No runs yet.'));
 }
 
@@ -88,13 +88,14 @@ async function openRun(name) {
   state.current = name;
   state.filter = null; // each run opens on its own "To check" (or All)
   state.proposal = null;
+  state.drift = null;
   showView('run-view');
   $('run-title').textContent = name;
   $('tab-candidates').replaceChildren();
   $('tab-report').replaceChildren();
   clearInterval(state.poll);
   await refreshRun();
-  state.poll = setInterval(() => { if (state.run?.running || state.run?.preparing || state.run?.status === 'running') refreshRun(); }, 1500);
+  state.poll = setInterval(() => { if (state.run?.running || state.run?.preparing || state.run?.status === 'running' || state.run?.drift?.checking) refreshRun(); }, 1500);
   loadRuns().catch(() => {});
 }
 
@@ -115,6 +116,7 @@ async function refreshRun() {
   $('run-error').hidden = !run.error;
   $('run-error').textContent = run.error ? `This run stopped: ${run.error}` : '';
   if (['proposed', 'applied'].includes(run.status) && !state.proposal) state.proposal = await api(`/api/runs/${name}/proposal`);
+  state.drift = run.drift?.at && !run.drift.checking ? await api(`/api/runs/${name}/drift`).catch(() => null) : state.drift;
   render();
   if (!run.running && run.status !== 'running') loadRuns().catch(() => {});
 }
@@ -306,10 +308,40 @@ function renderReport() {
     run.frontdoor && run.frontdoorErrors && h('p', { class: run.frontdoorErrors.day ? 'alert' : 'note' },
       `Front door errors in the last day: ${run.frontdoorErrors.day}`,
       run.frontdoorErrors.last ? ` (latest: ${run.frontdoorErrors.last.path}, ${run.frontdoorErrors.last.reason})` : ''),
+    run.drift && h('h3', {}, 'Drift'),
+    run.drift && driftPanel(run),
     run.pr && h('h3', {}, 'Code changes'),
     run.pr && prPanel(run),
     h('h3', {}, 'Log'),
     h('pre', { class: 'log' }, (run.log ?? []).join('\n'))));
+}
+
+/** What the app changed since the import (the daily check): take the app's text, or keep Experience Workspace's. */
+function driftPanel(run) {
+  const d = run.drift;
+  const changed = state.drift?.changed ?? [];
+  return h('div', {},
+    d.error && h('p', { class: 'alert' }, `The last drift check stopped: ${d.error}`),
+    d.checking && h('p', { class: 'note' }, 'Checking the app for changes…'),
+    d.at && h('p', { class: 'note' }, `Checked ${ago(d.at)}: ${d.changed} changed in the app since the import, ${d.missing} no longer found (the layout changed), ${d.editedInEw} edited in Experience Workspace (it wins).`),
+    changed.length > 0 && h('ul', { class: 'changes' }, changed.map((c) => h('li', {},
+      h('p', {}, h('code', {}, c.route), ` ${c.path} · ${c.field}`),
+      h('p', { class: 'note' }, `Was: ${c.was}`),
+      h('p', {}, `Now: ${String(c.now).replace(/<[^>]+>/g, ' ')}`),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'primary', onclick: (e) => resolveDrift(e.currentTarget, c, 'take') }, "Take the app's text"),
+        h('button', { type: 'button', onclick: (e) => resolveDrift(e.currentTarget, c, 'keep') }, "Keep Experience Workspace's"))))));
+}
+
+/** take: writes the app's text to the record with the person's own sign-in; keep: hides it until the app's text changes again. */
+async function resolveDrift(button, c, how) {
+  button.disabled = true;
+  try {
+    await api(`/api/runs/${state.current}/drift/${how}`, { method: 'POST', body: JSON.stringify({ path: c.path, field: c.field }) });
+  } catch (e) {
+    window.alert(how === 'take' ? `The app's text wasn't written: ${e.message}` : `That wasn't saved: ${e.message}`);
+  }
+  await refreshRun();
 }
 
 function prPanel(run) {

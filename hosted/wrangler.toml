@@ -60,3 +60,12 @@ new_sqlite_classes = ["PrBox"]
 [[services]]
 binding = "SELF"
 service = "sc-onboard-api"
+
+# drift: each day, has an applied run's app changed its own content since the import? (DriftWorkflow)
+[[workflows]]
+name = "sc-onboard-drift"
+binding = "DRIFT"
+class_name = "DriftWorkflow"
+
+[triggers]
+crons = ["0 6 * * *"]
