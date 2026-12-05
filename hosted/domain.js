@@ -18,7 +18,7 @@ export async function ensureFrontdoorHost(host, env, fetchFn = fetch) {
   if (!env.CF_API_TOKEN || !env.CF_ZONE_ID) return { skipped: 'The runner has no Cloudflare token for its domain yet' };
   const cf = async (path, init = {}) => {
     const res = await fetchFn(`${CF}/zones/${env.CF_ZONE_ID}${path}`, {
-      ...init, headers: { Authorization: `Bearer ${env.CF_API_TOKEN}`, 'Content-Type': 'application/json' },
+      ...init, headers: { Authorization: `Bearer ${env.CF_API_TOKEN.trim()}`, 'Content-Type': 'application/json' },
     });
     const body = await res.json().catch(() => ({}));
     return { ok: res.ok && body.success !== false, body, status: res.status };
