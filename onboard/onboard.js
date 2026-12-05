@@ -1,15 +1,16 @@
 /*
  * The Onboard screen: start a run, review its candidates (model, singleton or skip), see the
- * report (AI readability, cost, time) and apply it to Experience Workspace. It talks to the
- * local runner (sc-onboard serve) on this computer. Opened inside Experience Workspace, it
- * sends the author's own sign-in with Apply, so writes are made as that author.
+ * report (AI readability, cost, time) and apply it to Experience Workspace. Opened from
+ * Experience Workspace it talks to the hosted runner (Cloudflare) with the author's own sign-in;
+ * on localhost, to the local runner (sc-onboard serve).
  * Everything shown comes from the app being onboarded: it is set as text, never as HTML.
  */
 import { kindOf } from '../core/schema-map.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
-const API = LOCAL ? window.location.origin : 'http://localhost:4300';
+const HOSTED_API = 'https://sc-onboard-api.compass-xsc.workers.dev';
+const API = LOCAL ? window.location.origin : HOSTED_API;
 const STUDIO = 'https://da.live/app/aemxsc/sc-studio/studio';
 const STEPS = [['crawl', 'Read the pages'], ['import', 'Propose models'], ['review', "Claude's review"]];
 const DECISIONS = [['model', 'Model'], ['singleton', 'Singleton'], ['skip', 'Skip']];
@@ -30,7 +31,8 @@ function h(tag, attrs = {}, ...children) {
 }
 
 async function api(path, init = {}) {
-  const res = await fetch(`${API}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...init.headers } });
+  const auth = state.token ? { Authorization: `Bearer ${state.token}` } : {};
+  const res = await fetch(`${API}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...auth, ...init.headers } });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   return body;
@@ -135,6 +137,15 @@ function render() {
 
 /* ---- candidates ---- */
 
+const shots = new Map();
+/** A screenshot's address the page can use (the hosted runner needs the session, which CSS can't send). */
+function shotUrl(path) {
+  const url = `${API}/api/runs/${state.current}/${path}`;
+  if (!state.token) return Promise.resolve(url);
+  if (!shots.has(url)) shots.set(url, fetch(url, { headers: { Authorization: `Bearer ${state.token}` } }).then((r) => r.blob()).then((b) => URL.createObjectURL(b)));
+  return shots.get(url);
+}
+
 function crop(d) {
   if (!d.screenshot || !d.box) return h('div', { class: 'crop none' }, d.model ? 'Not shown on the pages read' : '');
   const el = h('div', { class: 'crop', role: 'img', 'aria-label': `Where it is on ${d.routes?.[0] ?? 'the page'}` });
@@ -142,7 +153,7 @@ function crop(d) {
     const w = el.clientWidth || 340;
     const box = { ...d.box, w: Math.max(d.box.w, 200), h: Math.max(d.box.h, 60) };
     const s = Math.min(w / box.w, 132 / box.h, 1);
-    el.style.backgroundImage = `url("${API}/api/runs/${state.current}/${d.screenshot}")`;
+    shotUrl(d.screenshot).then((u) => { el.style.backgroundImage = `url("${u}")`; });
     el.style.backgroundSize = `${1280 * s}px auto`;
     el.style.backgroundPosition = `${-box.x * s + (w - box.w * s) / 2}px ${-box.y * s + (132 - box.h * s) / 2}px`;
   });
@@ -359,29 +370,15 @@ async function saveSettingsForm(e) {
 async function start(e) {
   e.preventDefault();
   const f = e.target;
-  const source = document.querySelector('#source .is-selected').dataset.source;
   const v = (n) => f[n].value.trim();
-  const cms = {
-    contentful: () => ({ kind: 'contentful', space: v('space'), environment: v('cfEnvironment'), token: f.cfToken.value }),
-    contentstack: () => ({ kind: 'contentstack', apiKey: v('apiKey'), environment: v('csEnvironment'), token: f.csToken.value }),
-    sanity: () => ({ kind: 'sanity', projectId: v('projectId'), dataset: v('dataset'), token: f.sanityToken.value || undefined }),
-  }[source]?.() ?? null;
   const input = {
-    url: v('url'), site: v('site'), root: v('root') || undefined, pages: Number(f.pages.value), review: f.review.checked, cms, stardust: v('stardust') || undefined, repo: v('repo') || undefined, appDir: v('appDir') || undefined,
+    url: v('url'), site: v('site') || undefined, root: v('root') || undefined, pages: Number(f.pages.value), review: f.review.checked,
+    createSite: f.newSite.checked, repo: v('repo') || undefined, appDir: v('appDir') || undefined,
   };
   $('start-status').className = 'status';
   $('start-status').textContent = 'Starting…';
   try {
-    if (f.newSite.checked) {
-      const [org, site] = input.site.split('/');
-      $('start-status').textContent = `Creating ${input.site}…`;
-      const headers = state.token ? { Authorization: `Bearer ${state.token}` } : {};
-      const made = await api('/api/sites', { method: 'POST', headers, body: JSON.stringify({ org, site }) });
-      $('start-status').textContent = `Created ${input.site} (Helix ${made.helix}). Starting…`;
-      f.newSite.checked = false;
-    }
     const { name } = await api('/api/runs', { method: 'POST', body: JSON.stringify(input) });
-    ['cfToken', 'csToken', 'sanityToken', 'apiKey'].forEach((n) => { f[n].value = ''; }); // never kept in the page
     $('start-status').textContent = '';
     await openRun(name);
   } catch (err) {
@@ -396,15 +393,6 @@ async function init() {
   $('settings').addEventListener('submit', saveSettingsForm);
   $('refresh').addEventListener('click', () => (state.current ? refreshRun() : loadRuns()));
   $('start').addEventListener('submit', start);
-  document.querySelectorAll('#source .segment').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('#source .segment').forEach((x) => { x.classList.toggle('is-selected', x === b); x.setAttribute('aria-pressed', String(x === b)); });
-    // show the chosen source's fields (and require them); hide the others
-    document.querySelectorAll('#start [data-for]').forEach((el) => {
-      const on = el.dataset.for.split(' ').includes(b.dataset.source);
-      el.hidden = !on;
-      el.querySelectorAll('[data-required]').forEach((input) => { input.required = on; });
-    });
-  }));
   document.querySelectorAll('.panel-tab').forEach((t) => t.addEventListener('click', () => { state.tab = t.dataset.tab; render(); }));
   $('apply-open').addEventListener('click', () => {
     $('apply-plan').replaceChildren();
@@ -417,13 +405,16 @@ async function init() {
   $('prepare').addEventListener('click', prepare);
   $('apply-write').addEventListener('click', () => applyCall(true));
 
+  state.token = await ewToken();
+  if (!LOCAL && !state.token) {
+    $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, 'Open SC Onboard from Experience Workspace (da.live/app/aemxsc/sc-onboard/onboard/index) so it can work as you.'));
+  }
   try {
     const health = await api('/api/health');
     if (!health.claude) $('start').review.parentElement.append(h('span', { class: 'hint' }, ' (Claude Code isn\'t installed here, so this is skipped)'));
   } catch {
-    $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, `SC Onboard's runner isn't running on this computer. Start it with: npx github:AEMXSC/sc-onboard serve`));
+    $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, LOCAL ? "SC Onboard's runner isn't running on this computer. Start it with: node runner/cli.mjs serve" : "SC Onboard's runner can't be reached right now."));
   }
-  state.token = await ewToken();
   state.settings = await api('/api/settings').catch(() => null);
   if (state.settings?.defaults.site) $('start').site.value = state.settings.defaults.site;
   await loadRuns().catch(() => {});

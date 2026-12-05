@@ -92,6 +92,16 @@ async function api(req, res, parts) {
     const { runOptions } = await import('./pipeline.mjs');
     const o = runOptions(input); // checks input before answering
     if (running.has(o.name)) return send(res, 409, { error: `"${o.name}" is already running` });
+    if (o.createSite) {
+      const bearer = await daToken(tokens().imsToken);
+      const fetchFn = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}` } });
+      const found = await fetchFn(`https://admin.hlx.page/config/${o.org}/sites/${o.site}.json`);
+      if (found.status === 404) {
+        await requirePermission('write');
+        const d = (await loadSettings()).defaults;
+        await createSite({ org: o.org, site: o.site, helix6: d.helix6, codeRepo: d.codeRepo }, fetchFn);
+      }
+    }
     running.add(o.name);
     runOnboarding(input).catch(() => {}).finally(() => running.delete(o.name));
     return send(res, 202, { name: o.name });

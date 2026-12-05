@@ -16,7 +16,7 @@ import { RUNS, readJson } from './pipeline.mjs';
 const FILE = join(RUNS, 'settings.json');
 const DEFAULTS = {
   permissions: { write: false, git: false },
-  defaults: { site: '', helix6: true, codeRepo: 'aemxsc/sc-onboard', aemRepo: '' },
+  defaults: { site: '', helix6: true, codeRepo: 'aemxsc/sc-onboard-sites', aemRepo: '' },
 };
 const memory = { gitToken: null, imsToken: null, aemToken: null };
 

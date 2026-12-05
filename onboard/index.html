@@ -29,13 +29,13 @@
       <div class="view" id="start-view">
         <div class="toolbar"><h2 class="title">Bring an app into Experience Workspace</h2></div>
         <form class="start" id="start">
-          <p class="lede">Point SC Onboard at a running app. It reads the app's pages (and its CMS, if you connect one), proposes the content models, records and bindings, and Claude reviews them. You decide what gets created.</p>
+          <p class="lede">Point SC Onboard at any running app: Next.js, React, Astro, anything with a URL. It reads the pages, proposes the content models, records and bindings, and Claude reviews them. You decide what is created in Experience Workspace. The app stays where it is.</p>
           <label class="field">App URL
-            <input name="url" type="url" required placeholder="http://localhost:3000/" autocomplete="off">
+            <input name="url" type="url" required placeholder="https://www.example.com/" autocomplete="off">
           </label>
           <div class="row">
-            <label class="field">Experience Workspace site
-              <input name="site" required placeholder="org/site" pattern="[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*" autocomplete="off">
+            <label class="field"><span>Experience Workspace site <span class="hint">optional: onboard-&lt;brand&gt;, made for you</span></span>
+              <input name="site" placeholder="aemxsc/onboard-…" pattern="[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*" autocomplete="off">
             </label>
             <label class="field"><span>Records folder <span class="hint">optional</span></span>
               <input name="root" placeholder="from the app's name" pattern="/?[a-z0-9][a-z0-9-]*" autocomplete="off">
@@ -44,44 +44,15 @@
               <input name="pages" type="number" min="1" max="40" value="12">
             </label>
           </div>
-          <label class="check"><input type="checkbox" name="newSite"> This is a new site: create it (on Helix 6 unless Settings say otherwise)</label>
-          <fieldset class="field">
-            <legend>Content source</legend>
-            <div class="segmented" role="group" aria-label="Content source" id="source">
-              <button type="button" class="segment is-selected" data-source="page" aria-pressed="true">The pages only</button>
-              <button type="button" class="segment" data-source="contentful" aria-pressed="false">+ Contentful</button>
-              <button type="button" class="segment" data-source="contentstack" aria-pressed="false">+ Contentstack</button>
-              <button type="button" class="segment" data-source="sanity" aria-pressed="false">+ Sanity</button>
-            </div>
-          </fieldset>
-          <p class="note" data-for="page">Content the app fetches in the browser from a CMS or API is read too, without any credentials.</p>
-          <div class="row" data-for="contentful" hidden>
-            <label class="field">Space ID <input name="space" autocomplete="off" data-required></label>
-            <label class="field narrow">Environment <input name="cfEnvironment" value="master" autocomplete="off"></label>
-            <label class="field">Delivery API token <input name="cfToken" type="password" autocomplete="off" data-required></label>
-          </div>
-          <div class="row" data-for="contentstack" hidden>
-            <label class="field">Stack API key <input name="apiKey" autocomplete="off" data-required></label>
-            <label class="field narrow">Environment <input name="csEnvironment" autocomplete="off" placeholder="production" data-required></label>
-            <label class="field">Delivery token <input name="csToken" type="password" autocomplete="off" data-required></label>
-          </div>
-          <div class="row" data-for="sanity" hidden>
-            <label class="field">Project ID <input name="projectId" autocomplete="off" data-required></label>
-            <label class="field narrow">Dataset <input name="dataset" value="production" autocomplete="off"></label>
-            <label class="field"><span>Read token <span class="hint">private datasets only</span></span><input name="sanityToken" type="password" autocomplete="off"></label>
-          </div>
-          <p class="note" data-for="contentful contentstack sanity" hidden>Keys and tokens are used on this computer, in memory, to read the content model and entries. They are never saved.</p>
+          <label class="check"><input type="checkbox" name="newSite" checked> Create the site if it doesn't exist (Helix 6, on the shared SC Onboard code)</label>
           <div class="row">
-            <label class="field"><span>App repository <span class="hint">for the PR: GitHub owner/repo or a local folder, with this computer's gh sign-in</span></span>
+            <label class="field"><span>App repository <span class="hint">optional: GitHub owner/repo, for a PR that makes the app read its content from Experience Workspace</span></span>
               <input name="repo" placeholder="acme/storefront" autocomplete="off">
             </label>
             <label class="field narrow"><span>App folder <span class="hint">in the repo</span></span>
               <input name="appDir" placeholder="." autocomplete="off">
             </label>
           </div>
-          <label class="field"><span>Stardust folder <span class="hint">optional: names from a Stardust run (/stardust:extract --prep, /stardust:direct --prep)</span></span>
-            <input name="stardust" placeholder="C:devmy-app-stardust" autocomplete="off">
-          </label>
           <label class="check"><input type="checkbox" name="review" checked> Claude reviews the proposal: names, kinds and what to skip (about 3¢ a run)</label>
           <div class="actions">
             <button type="submit" class="primary">Start</button>
