@@ -20,3 +20,7 @@ id = "7cc94140a9034ddebe75d8d7e439ade7"
 
 [vars]
 DEFAULT_HOST = "onboard-contentful.aemxsc.com"
+# where the front door reports the errors it fails open on (POST /api/frontdoor-errors); unset: not reported
+RUNNER_URL = "https://sc-onboard-api.compass-xsc.workers.dev"
+# how long a page waits for its records from Experience Workspace before it shows the app's own text (default 300)
+# RECORDS_BUDGET_MS = "300"

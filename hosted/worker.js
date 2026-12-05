@@ -12,8 +12,10 @@
  *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config
  *   POST /api/runs/:name/pr              { repo?, appDir? }: prepare the app's code changes in a container (PrWorkflow)
  *   POST /api/runs/:name/pr/open         commit them on sc/onboard-<run> as the GitHub App and open the PR
+ *   POST /api/frontdoor-errors           { host, path, reason, at } from the front door when it fails open
  * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
  * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
+ * The front door's error reports are the exception: accepted only for hosts that have a front door.
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { launch } from '@cloudflare/playwright';
@@ -21,6 +23,7 @@ import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.j
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { ensureFrontdoorHost } from './domain.js';
+import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
 
@@ -89,6 +92,7 @@ async function api(request, env, parts) {
       },
     });
   }
+  if (parts[1] === 'frontdoor-errors' && request.method === 'POST') return recordFrontdoorError(request, env);
   if (parts[1] !== 'runs') return json({ error: 'Not found' }, 404);
   const token = await ewUser(request, env.ORG);
 
@@ -115,7 +119,14 @@ async function api(request, env, parts) {
   const key = (k) => `runs/${name}/${k}`;
   if (!sub && request.method === 'GET') {
     const run = await readJson(env.RUNS, key('run.json'));
-    return run ? json({ ...run, running: run.status === 'running' }) : json({ error: 'No such run' }, 404);
+    if (!run) return json({ error: 'No such run' }, 404);
+    if (run.frontdoor) {
+      run.frontdoorErrors = await frontdoorErrors(env, new URL(run.frontdoor).host).catch((e) => {
+        console.error(`front door errors for ${name}: ${e.message}`);
+        return null;
+      });
+    }
+    return json({ ...run, running: run.status === 'running' });
   }
   if (sub === 'proposal' && request.method === 'GET') {
     const p = await readJson(env.RUNS, key('proposal.json'));

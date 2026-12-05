@@ -11,9 +11,17 @@
  *     previewed one), so search engines and AI crawlers read Experience Workspace content; adds the
  *     sc:site tag and SC Studio's bridge; re-applies values after the app hydrates
  *   - keeps links on the front door's domain
- * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] } }.
+ *   - fails open: on any error the app's page is served as it came (X-SC-Frontdoor-Error says why,
+ *     and the error is posted to the runner at RUNNER_URL); records that miss the time budget
+ *     (RECORDS_BUDGET_MS, 300 ms) are left out, so the page shows the app's own text
+ *   - caches the app's HTML for 60 s for anonymous GETs (no Cookie, no Authorization, not ?tier=preview)
+ *   - keeps the copy out of search (X-Robots-Tag: noindex, nofollow) unless the site's config has
+ *     indexable: true (set by a maintainer in KV, per site)
+ * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable? }.
  */
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
+const RECORDS_MS = 300;
+const HTML_CACHE_S = 60;
 const BRIDGE = 'https://main--sc-studio--aemxsc.aem.live/bridge.js';
 const EDS_CODE = /^\/(scripts|styles|blocks|icons|fonts|widgets)\/|^\/media_[0-9a-f]+|^\/(nav|footer)\.plain\.html|^\/fragments\//;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -35,17 +43,50 @@ export function isEds(path, referer, eds) {
   try { return under(new URL(referer).pathname); } catch { return false; }
 }
 
-/** The published (or previewed) records a page shows: { path: data }. Missing records are left out. */
-async function records(site, paths, tier) {
+/**
+ * Waits for the promises, but no longer than ms: { values, late }. A promise that rejects gives
+ * undefined; one still pending when time is up gives undefined and counts as late.
+ */
+export async function withBudget(promises, ms) {
+  const values = new Array(promises.length);
+  const settled = new Array(promises.length).fill(false);
+  const all = Promise.all(promises.map((p, i) => Promise.resolve(p).then(
+    (v) => { values[i] = v; settled[i] = true; },
+    () => { settled[i] = true; },
+  )));
+  let timer;
+  await Promise.race([all, new Promise((r) => { timer = setTimeout(r, ms); })]);
+  clearTimeout(timer);
+  return { values: promises.map((_, i) => (settled[i] ? values[i] : undefined)), late: settled.filter((s) => !s).length };
+}
+
+/**
+ * The published (or previewed) records a page shows: { data: { path: data }, late }. Missing
+ * records, and those that miss the budget, are left out.
+ */
+async function records(site, paths, tier, ms) {
   const [org, name] = site.split('/');
-  const out = {};
-  await Promise.all(paths.map(async (path) => {
+  const one = async (path) => {
     const url = `${DA_SC}/${tier}/${org}/${name}${path.split('/').map(encodeURIComponent).join('/')}`;
     const res = await fetch(url, tier === 'live' ? { cf: { cacheTtl: 30, cacheEverything: true } } : {});
-    if (res.ok) out[path] = (await res.json()).data;
-  }));
-  return out;
+    return res.ok ? (await res.json()).data : undefined;
+  };
+  const { values, late } = await withBudget(paths.map(one), ms);
+  const data = {};
+  paths.forEach((p, i) => { if (values[i] !== undefined) data[p] = values[i]; });
+  return { data, late };
 }
+
+/** May the app's HTML for this request come from (and go to) the cache? Only anonymous page GETs. */
+export function cacheable(request) {
+  if (request.method !== 'GET') return false;
+  const h = request.headers;
+  if (h.has('Cookie') || h.has('Authorization') || h.has('RSC') || h.has('Next-Router-State-Tree')) return false;
+  return new URL(request.url).searchParams.get('tier') !== 'preview';
+}
+
+/** X-Robots-Tag for a site: a demo copy stays out of search unless a maintainer marked it indexable. */
+export const robotsHeader = (config) => (config?.indexable === true ? null : 'noindex, nofollow');
 
 /**
  * In the browser, after the app hydrates (React re-renders and drops what the edge added): marks
@@ -187,69 +228,165 @@ async function proxy(request, target) {
   return fetch(target, { method: request.method, headers, body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body, redirect: 'manual' });
 }
 
+/** A rewriter whose handlers never throw: a failure is noted in problems, and the page goes out as it came. */
+function guarded(rewriter, problems) {
+  const safe = {
+    on(selector, handlers) {
+      const wrapped = {};
+      for (const [k, fn] of Object.entries(handlers)) {
+        wrapped[k] = (x) => {
+          try { return fn(x); } catch (e) { problems.push(`${selector}: ${e.message}`); return undefined; }
+        };
+      }
+      rewriter = rewriter.on(selector, wrapped);
+      return safe;
+    },
+    transform: (res) => rewriter.transform(res),
+  };
+  return safe;
+}
+
+// the cache keeps the app's page for HTML_CACHE_S; the app's own Cache-Control is set aside and put back
+const UPSTREAM_CC = 'X-SC-Upstream-Cache-Control';
+function forCache(bytes, upstream) {
+  const headers = new Headers(upstream.headers);
+  headers.set(UPSTREAM_CC, upstream.headers.get('Cache-Control') ?? '');
+  headers.set('Cache-Control', `public, max-age=${HTML_CACHE_S}`);
+  return new Response(bytes, { status: upstream.status, statusText: upstream.statusText, headers });
+}
+function fromCache(hit) {
+  const headers = new Headers(hit.headers);
+  const cc = headers.get(UPSTREAM_CC);
+  headers.delete(UPSTREAM_CC);
+  if (cc) headers.set('Cache-Control', cc);
+  else headers.delete('Cache-Control');
+  return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
+}
+
+/** A short, header-safe reason. */
+const reasonOf = (e) => String(e?.message ?? e).replace(/[^\x20-\x7e]+/g, ' ').trim().slice(0, 120) || 'error';
+
+/** Tells the runner (RUNNER_URL) about an error, after the response. */
+function report(env, ctx, url, reason) {
+  if (!env.RUNNER_URL || !ctx?.waitUntil) return;
+  ctx.waitUntil(fetch(`${String(env.RUNNER_URL).replace(/\/+$/, '')}/api/frontdoor-errors`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host: url.host, path: url.pathname, reason, at: new Date().toISOString() }),
+  }).catch((e) => console.error(`front door: reporting "${reason}" failed: ${e.message}`)));
+}
+
+/** An app page: its records' values at the edge, and the marks for SC Studio, added in the browser. */
+async function markApp(rewriter, { config, url, env, headers }) {
+  const route = url.pathname.replace(/\/+$/, '') || '/';
+  const bindings = config.routes?.[route] ?? [];
+  const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
+  const budget = Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
+  const { data, late } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget);
+  const marks = [];
+  rewriter = rewriter.on('head', {
+    element(head) {
+      head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
+    },
+  });
+  const moved = reorderedEntries(bindings, (b) => (data[b.path] ? valueAt(data[b.path], b.field) : undefined));
+  for (const b of bindings) {
+    const value = moved.has(b) ? undefined : (data[b.path] ? valueAt(data[b.path], b.field) : undefined);
+    const shown = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
+    const top = !String(b.field).includes('/');
+    marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null });
+    // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
+    // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
+    // none keeps an unchanged page hydrating cleanly.
+    rewriter = rewriter.on(b.selector, {
+      element(el) {
+        if (value == null || !b.aue || typeof value === 'object') return; // enums, prices, links keep the app's formatting
+        // unchanged since the crawl: leave the app's own markup (its classes, its children) as it is
+        if (b.aue !== 'media' && unedited(value, b.sample)) return;
+        if (b.aue === 'media') { el.setAttribute('src', String(value)); el.removeAttribute('srcset'); }
+        else if (b.aue === 'richtext' || /<[a-z][^>]*>/i.test(String(value))) el.setInnerContent(String(value), { html: true });
+        else el.setInnerContent(String(value));
+      },
+    });
+  }
+  // a page the crawl didn't read: records are found in the browser by their exact text
+  if (!bindings.length) marks.push(...(config.known ?? []).map((k) => ({ ...k, top: true, value: null })));
+  rewriter = rewriter.on('body', {
+    element(body) {
+      // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
+      body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
+    },
+  });
+  headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})${late ? `; ${late} records late` : ''}`);
+  headers.set('Cache-Control', 'no-store');
+  return rewriter;
+}
+
+/** The app's (or Edge Delivery's) response as the front door serves it. bytes: the HTML, read whole. */
+async function present({ env, url, config, eds, origin, upstream, bytes, hit }) {
+  const headers = new Headers(upstream.headers);
+  const robots = robotsHeader(config);
+  if (robots) headers.set('X-Robots-Tag', robots);
+  allowEditorFraming(headers);
+  headers.set('X-SC-Frontdoor', `${config.site}; ${eds ? 'edge delivery' : 'app'}`);
+  const location = headers.get('Location');
+  if (location) headers.set('Location', location.replace(origin.origin, url.origin));
+  const init = { status: upstream.status, statusText: upstream.statusText, headers };
+  if (bytes == null) return new Response(upstream.body, init);
+
+  const problems = [];
+  let rewriter = keepLinksHere(guarded(new HTMLRewriter(), problems), [new URL(config.origin).origin, config.eds?.origin].filter(Boolean), url.origin);
+  // EDS pages are edited in Experience Workspace's own editor
+  if (!eds) rewriter = await markApp(rewriter, { config, url, env, headers });
+  if (hit) headers.set('X-SC-Frontdoor', `${headers.get('X-SC-Frontdoor')}; cached`);
+  headers.delete('Content-Length');
+  const out = await rewriter.transform(new Response(bytes, init)).arrayBuffer();
+  if (problems.length) throw new Error(problems[0]);
+  return new Response(out, init);
+}
+
+const NO_BODY = [101, 204, 205, 304];
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
     if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
-    const config = await configFor(url.host, env);
-    if (!config) return new Response('This front door has no site yet. Apply an onboarding run in SC Onboard.', { status: 404 });
-    const eds = isEds(url.pathname, request.headers.get('Referer'), config.eds);
-    const origin = new URL(eds ? config.eds.origin : config.origin);
-    const upstream = await proxy(request, new URL(url.pathname + url.search, origin));
-
-    const res = new Response(upstream.body, upstream);
-    res.headers.set('X-Robots-Tag', 'noindex, nofollow'); // a demo copy of someone's site stays out of search
-    allowEditorFraming(res.headers);
-    res.headers.set('X-SC-Frontdoor', `${config.site}; ${eds ? 'edge delivery' : 'app'}`);
-    const location = res.headers.get('Location');
-    if (location) res.headers.set('Location', location.replace(origin.origin, url.origin));
-    if (!(res.headers.get('Content-Type') ?? '').includes('text/html')) return res;
-
-    let rewriter = keepLinksHere(new HTMLRewriter(), [new URL(config.origin).origin, config.eds?.origin].filter(Boolean), url.origin);
-    if (eds) return rewriter.transform(res); // EDS pages are edited in Experience Workspace's own editor
-
-    const route = url.pathname.replace(/\/+$/, '') || '/';
-    const bindings = config.routes[route] ?? [];
-    const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
-    const data = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier);
-    const marks = [];
-    rewriter = rewriter.on('head', {
-      element(head) {
-        head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
-      },
-    });
-    const moved = reorderedEntries(bindings, (b) => (data[b.path] ? valueAt(data[b.path], b.field) : undefined));
-    for (const b of bindings) {
-      const value = moved.has(b) ? undefined : (data[b.path] ? valueAt(data[b.path], b.field) : undefined);
-      const shown = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
-      const top = !String(b.field).includes('/');
-      marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null });
-      // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
-      // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
-      // none keeps an unchanged page hydrating cleanly.
-      rewriter = rewriter.on(b.selector, {
-        element(el) {
-          if (value == null || !b.aue || typeof value === 'object') return; // enums, prices, links keep the app's formatting
-          // unchanged since the crawl: leave the app's own markup (its classes, its children) as it is
-          if (b.aue !== 'media' && unedited(value, b.sample)) return;
-          if (b.aue === 'media') { el.setAttribute('src', String(value)); el.removeAttribute('srcset'); }
-          else if (b.aue === 'richtext' || /<[a-z][^>]*>/i.test(String(value))) el.setInnerContent(String(value), { html: true });
-          else el.setInnerContent(String(value));
-        },
-      });
+    let config;
+    let eds;
+    let origin;
+    let cache;
+    let hit;
+    let upstream;
+    try {
+      config = await configFor(url.host, env);
+      if (!config) return new Response('This front door has no site yet. Apply an onboarding run in SC Onboard.', { status: 404 });
+      eds = isEds(url.pathname, request.headers.get('Referer'), config.eds);
+      origin = new URL(eds ? config.eds.origin : config.origin);
+      cache = cacheable(request) ? globalThis.caches?.default : undefined;
+      hit = cache ? await cache.match(url.toString()) : undefined;
+      upstream = hit ? fromCache(hit) : await proxy(request, new URL(url.pathname + url.search, origin));
+    } catch (e) {
+      const reason = reasonOf(e);
+      report(env, ctx, url, reason);
+      return new Response("The front door couldn't reach the app.", { status: 502, headers: { 'X-SC-Frontdoor-Error': reason } });
     }
-    // a page the crawl didn't read: records are found in the browser by their exact text
-    if (!bindings.length) marks.push(...(config.known ?? []).map((k) => ({ ...k, top: true, value: null })));
-    rewriter = rewriter.on('body', {
-      element(body) {
-        // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
-        body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
-      },
-    });
-    res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})`);
-    res.headers.set('Cache-Control', 'no-store');
-    res.headers.delete('Content-Length');
-    return rewriter.transform(res);
+    // an HTML page is read whole, so that whatever fails while rewriting it, the app's page goes out as it came
+    const html = request.method !== 'HEAD' && !NO_BODY.includes(upstream.status) && (upstream.headers.get('Content-Type') ?? '').includes('text/html');
+    let bytes = null;
+    try {
+      if (html) bytes = await upstream.arrayBuffer();
+      if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie')) {
+        ctx?.waitUntil?.(cache.put(url.toString(), forCache(bytes, upstream)).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
+      }
+      return await present({ env, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
+    } catch (e) {
+      const reason = reasonOf(e);
+      report(env, ctx, url, reason);
+      if (html && bytes == null) return new Response("The front door couldn't read the app's page.", { status: 502, headers: { 'X-SC-Frontdoor-Error': reason } });
+      const res = new Response(bytes ?? upstream.body, upstream);
+      res.headers.set('X-SC-Frontdoor-Error', reason);
+      return res;
+    }
   },
 };
