@@ -15,6 +15,8 @@ export function frontdoorConfig(proposal, { origin, edsRoutes = [] } = {}) {
     (routes[b.route] ??= []).push({
       // the element in the server's HTML (what the edge rewrites); else the hydrated page's selector
       selector: b.ssr ?? b.selector, path: b.path, field: b.field, aue: b.aue ?? null,
+      // the same element in the hydrated page (React re-renders and drops edge markup), and what it showed
+      dom: b.selector, sample: String(b.sample ?? '').slice(0, 80),
       label: titles.get(`${modelOf.get(b.path)}.${String(b.field).split('/')[0]}`) ?? b.field,
     });
   }

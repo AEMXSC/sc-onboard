@@ -47,13 +47,26 @@ async function records(site, paths, tier) {
   return out;
 }
 
-/** Re-applies values after the app hydrates (its own JS would put the old copy back). */
-const REAPPLY = `(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
-const put=()=>{for(const [sel,kind,val] of v){const el=document.querySelector(sel);if(!el)continue;
-if(kind==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
-else if(kind==='richtext'){if(el.innerHTML!==val)el.innerHTML=val;}else if(el.textContent!==val)el.textContent=val;}};
-if(window.self!==window.top)return;put();const o=new MutationObserver(put);o.observe(document.body,{subtree:true,childList:true,characterData:true});
-setTimeout(()=>o.disconnect(),8000);})();`;
+/**
+ * In the browser, after the app hydrates (React re-renders and drops what the edge added): marks
+ * each bound element again for SC Studio (data-content-path on its parent, data-aue-* on it) and
+ * puts the record's value back. An element is only touched when its text is what the crawl saw
+ * (or already the record's value), so a moved layout never gets the wrong content. A hidden node
+ * is added after marking so SC Studio's bridge rescans the page.
+ */
+const MARK = `(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
+const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
+const mark=()=>{let changed=false;for(const b of v){const el=document.querySelector(b.dom);if(!el)continue;
+const t=n(el.textContent),s=n(b.sample).slice(0,30),val=b.value==null?null:String(b.value);
+const ok=b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));if(!ok)continue;
+const root=el.parentElement;if(!root)continue;const has=root.getAttribute('data-content-path');if(has&&has!==b.path)continue;
+if(!has){root.setAttribute('data-content-path',b.path);changed=true;}
+if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('data-aue-prop',b.field);el.setAttribute('data-aue-type',b.aue);el.setAttribute('data-aue-label',b.label||b.field);changed=true;}
+if(window.self===window.top&&val!=null&&b.aue){if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
+else if(b.aue==='richtext'){if(el.innerHTML!==val)el.innerHTML=val;}else if(el.textContent!==val)el.textContent=val;}}
+if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
+mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
+o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>o.disconnect(),15000);})();`;
 
 /** Absolute links to either origin point back at the front door. */
 function keepLinksHere(rewriter, origins, here) {
@@ -65,6 +78,23 @@ function keepLinksHere(rewriter, origins, here) {
     },
   });
   return rewriter.on('a[href]', fix('href')).on('form[action]', fix('action'));
+}
+
+// Experience Workspace and SC Studio frame the app to edit it
+const EDITORS = "'self' https://da.live https://*.da.live https://*.aem.live https://*.aem.page";
+
+/**
+ * The front door decides who may frame its pages: the editors. The app's own frame-ancestors
+ * (often only its old CMS's editor) is replaced; the rest of its Content-Security-Policy is kept.
+ */
+export function allowEditorFraming(headers) {
+  headers.delete('X-Frame-Options');
+  for (const name of ['Content-Security-Policy', 'Content-Security-Policy-Report-Only']) {
+    const csp = headers.get(name);
+    if (!csp) continue;
+    const kept = csp.split(';').map((d) => d.trim()).filter((d) => d && !/^frame-ancestors\b/i.test(d));
+    headers.set(name, [...kept, `frame-ancestors ${EDITORS}`].join('; '));
+  }
 }
 
 async function proxy(request, target) {
@@ -85,6 +115,7 @@ export default {
 
     const res = new Response(upstream.body, upstream);
     res.headers.set('X-Robots-Tag', 'noindex, nofollow'); // a demo copy of someone's site stays out of search
+    allowEditorFraming(res.headers);
     res.headers.set('X-SC-Frontdoor', `${config.site}; ${eds ? 'edge delivery' : 'app'}`);
     const location = res.headers.get('Location');
     if (location) res.headers.set('Location', location.replace(origin.origin, url.origin));
@@ -97,7 +128,7 @@ export default {
     const bindings = config.routes[route] ?? [];
     const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
     const data = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier);
-    const reapply = [];
+    const marks = [];
     rewriter = rewriter.on('head', {
       element(head) {
         head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
@@ -106,16 +137,12 @@ export default {
     for (const b of bindings) {
       const value = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
       const top = !String(b.field).includes('/');
-      if (value != null && b.aue && typeof value !== 'object') reapply.push([b.selector, b.aue, String(value)]);
+      marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: value != null && typeof value !== 'object' ? String(value) : null });
+      // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
+      // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
+      // none keeps an unchanged page hydrating cleanly.
       rewriter = rewriter.on(b.selector, {
         element(el) {
-          el.before(`<sc-record data-content-path="${esc(b.path)}" style="display:contents">`, { html: true });
-          el.after('</sc-record>', { html: true });
-          if (b.aue && top) {
-            el.setAttribute('data-aue-prop', b.field);
-            el.setAttribute('data-aue-type', b.aue);
-            el.setAttribute('data-aue-label', b.label ?? b.field);
-          }
           if (value == null || !b.aue || typeof value === 'object') return; // enums, prices, links keep the app's formatting
           if (b.aue === 'media') { el.setAttribute('src', String(value)); el.removeAttribute('srcset'); }
           else if (b.aue === 'richtext') el.setInnerContent(String(value), { html: true });
@@ -125,8 +152,8 @@ export default {
     }
     rewriter = rewriter.on('body', {
       element(body) {
-        if (!reapply.length) return;
-        body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(reapply).replace(/</g, '\\u003c')}</script><script>${REAPPLY}</script>`, { html: true });
+        if (!marks.length) return;
+        body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script>${MARK}</script>`, { html: true });
       },
     });
     res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length} bindings; ${Object.keys(data).length} records (${tier})`);

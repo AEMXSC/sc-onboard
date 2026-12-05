@@ -64,3 +64,15 @@ test('site config: the front door is added as a channel, add only', async () => 
   assert.equal(r.backup, null);
   assert.equal(posted.channels.data[0].url, 'https://onboard-x.aemxsc.com/?tier={tier}');
 });
+
+test('front door: editors may frame the page; the rest of the policy is kept', async () => {
+  const { allowEditorFraming } = await import('../frontdoor/worker.js');
+  const h = new Headers({ 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'self' https://app.contentful.com; img-src *", 'X-Frame-Options': 'DENY' });
+  allowEditorFraming(h);
+  assert.equal(h.get('X-Frame-Options'), null);
+  const csp = h.get('Content-Security-Policy');
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /img-src \*/);
+  assert.match(csp, /frame-ancestors 'self' https:\/\/da\.live/);
+  assert.doesNotMatch(csp, /contentful/);
+});

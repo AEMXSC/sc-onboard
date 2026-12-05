@@ -105,7 +105,7 @@ async function refreshRun() {
   const status = run.running ? 'running' : run.status;
   $('run-badge').className = `badge ${status}`;
   $('run-badge').textContent = STATUS[status] ?? status;
-  $('open-studio').href = `${STUDIO}?app=${encodeURIComponent(run.url)}`;
+  $('open-studio').href = `${STUDIO}?app=${encodeURIComponent(run.frontdoor ?? run.url)}`;
   $('apply-open').disabled = !['proposed', 'applied'].includes(run.status);
   $('prepare').disabled = !run.repo || run.preparing || !['proposed', 'applied'].includes(run.status);
   $('prepare').textContent = run.preparing ? 'Preparing…' : 'Prepare code changes';
@@ -329,7 +329,7 @@ async function applyCall(write) {
       const counts = r.ops.reduce((m, o) => ({ ...m, [o.op]: (m[o.op] ?? 0) + 1 }), {});
       plan.replaceChildren(
         h('p', { class: 'note' }, r.log?.[0] ?? ''),
-        h('p', {}, Object.entries(counts).map(([op, n]) => `${n} ${op}${n === 1 ? '' : 's'}`).join(' · ')),
+        h('p', {}, Object.entries(counts).map(([op, n]) => `${n} ${{ model: 'model', record: 'record', publish: 'publish', asset: 'image', index: 'index build' }[op] ?? op}${n === 1 ? '' : op === 'publish' ? 'es' : 's'}`).join(' · ')),
         h('details', {}, h('summary', {}, 'Every write'), h('table', { class: 'table' }, h('tbody', {}, r.ops.map((o) => h('tr', {}, h('td', {}, o.op), h('td', {}, o.label)))))),
       );
       $('apply-write').disabled = false;
@@ -337,11 +337,11 @@ async function applyCall(write) {
       return;
     }
     const failed = r.results.filter((x) => !x.ok);
-    plan.replaceChildren(
+    plan.replaceChildren(...[
       h('p', { class: failed.length ? 'alert' : 'note' }, failed.length ? `Stopped: ${failed.length} write${failed.length === 1 ? '' : 's'} failed` : `Done: ${r.results.length} writes.`),
       failed.length ? h('ul', { class: 'changes' }, failed.map((x) => h('li', {}, `${x.status} ${x.label}`))) : null,
       r.frontdoor ? h('p', {}, 'Front door: ', h('a', { href: r.frontdoor, target: '_blank', rel: 'noopener' }, r.frontdoor)) : null,
-    );
+    ].filter(Boolean));
     $('apply-check').disabled = false;
     await refreshRun();
   } catch (e) {
