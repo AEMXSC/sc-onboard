@@ -242,6 +242,17 @@ async function pool(jobs, limit, stop) {
   await Promise.all(workers);
 }
 
+/** fetch that tries again after a wait on "not there yet" answers (a site made seconds ago isn't indexed at once). */
+export const retrying = (fetchFn, waits = [3000, 8000, 15000]) => async (url, init) => {
+  let res = await fetchFn(url, init);
+  for (const wait of waits) {
+    if (res.ok || ![404, 429, 500, 502, 503].includes(res.status)) return res;
+    await new Promise((r) => { setTimeout(r, wait); });
+    res = await fetchFn(url, init);
+  }
+  return res;
+};
+
 /**
  * Does the writes in parallel where they don't depend on each other: models first, then each
  * record's own chain (its images, the record, its publish) beside the others, then the index once
@@ -257,8 +268,8 @@ export async function applyAll(ops, fetchFn, { concurrency = 6, onProgress = () 
     const m = /^(ok {2}|FAIL) ?\S* (.*)$/.exec(line);
     if (m) { done += 1; onProgress({ done, total, label: m[2], ok: m[1].startsWith('ok') }); }
   };
-  const chain = async (part) => {
-    const rs = await runApply(part, fetchFn, { ...opts, log: tracked });
+  const chain = async (part, f = fetchFn) => {
+    const rs = await runApply(part, f, { ...opts, log: tracked });
     results.push(...rs);
     if (rs.length !== part.length || rs.some((r) => !r.ok)) failed = true;
   };
@@ -272,6 +283,6 @@ export async function applyAll(ops, fetchFn, { concurrency = 6, onProgress = () 
   }
   await pool(models.map((m) => () => chain([m])), concurrency, () => failed);
   if (!failed) await pool([...chains.values()].map((c) => () => chain(c)), concurrency, () => failed);
-  if (!failed && index.length) await chain(index);
+  if (!failed && index.length) await chain(index, retrying(fetchFn, opts.retryWaits));
   return results;
 }

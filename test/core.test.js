@@ -366,3 +366,16 @@ test('the original image behind Next.js and Vercel image optimizers', async () =
   assert.equal(originalImage('https://x.test/_next/image?url=%2Fimg%2Fhero.png&w=800&q=75'), 'https://x.test/img/hero.png');
   assert.equal(originalImage('https://x.test/img/hero.png'), 'https://x.test/img/hero.png');
 });
+
+test('retrying: tries again on "not there yet", not on a real refusal', async () => {
+  const { retrying } = await import('../core/apply.js');
+  const answers = [404, 404, 200];
+  let calls = 0;
+  const f = retrying(async () => { calls += 1; return new Response('', { status: answers.shift() }); }, [0, 0, 0]);
+  assert.equal((await f('u')).status, 200);
+  assert.equal(calls, 3);
+  calls = 0;
+  const g = retrying(async () => { calls += 1; return new Response('', { status: 403 }); }, [0, 0]);
+  assert.equal((await g('u')).status, 403);
+  assert.equal(calls, 1);
+});

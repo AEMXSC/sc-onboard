@@ -225,7 +225,11 @@ async function apply(request, env, name, token) {
     sourceBus,
     onProgress: async (p) => { if (Date.now() - last > 1000 || p.done === p.total) { last = Date.now(); await progress(p); } },
   });
-  const ok = results.length === ops.length && results.every((r) => r.ok);
+  // the query index is for the app's lists; without it, the records, the front door and SC Studio still work
+  const indexOps = new Set(ops.filter((o) => o.op === 'index').map((o) => o.label));
+  const needed = ops.filter((o) => !indexOps.has(o.label)).length;
+  const ok = results.filter((r) => !indexOps.has(r.label)).length === needed && results.filter((r) => !indexOps.has(r.label)).every((r) => r.ok);
+  const warnings = results.filter((r) => indexOps.has(r.label) && !r.ok).map((r) => `${r.status} ${r.label}: try Write again later; the records, the front door and SC Studio work without it`);
   // the front door: this site's app and its Edge Delivery pages on one domain, editable in SC Studio
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
   if (ok) {
@@ -242,11 +246,11 @@ async function apply(request, env, name, token) {
   }
   const run = await readJson(env.RUNS, runKey);
   delete run.applying;
-  run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`), log: log.slice(-40) };
+  run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok && !indexOps.has(r.label)).map((r) => `${r.status} ${r.label}`), warnings, log: log.slice(-40) };
   run.frontdoor = ok ? `https://${host}/` : null;
   if (ok) run.status = 'applied';
   await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
-  return json({ dryRun: false, ok, results, log, frontdoor: run.frontdoor });
+  return json({ dryRun: false, ok, results, warnings, log, frontdoor: run.frontdoor });
 }
 
 export default {

@@ -390,10 +390,13 @@ async function applyCall(write) {
       $('apply-check').disabled = false;
       return;
     }
-    const failed = r.results.filter((x) => !x.ok);
+    const isIndex = (x) => /^build \w+ index$/.test(x.label);
+    const failed = r.results.filter((x) => !x.ok && !isIndex(x));
+    const late = r.results.filter((x) => !x.ok && isIndex(x));
     plan.replaceChildren(...[
       h('p', { class: failed.length ? 'alert' : 'note' }, failed.length ? `Stopped: ${failed.length} write${failed.length === 1 ? '' : 's'} failed` : `Done: ${r.results.length} writes.`),
       failed.length ? h('ul', { class: 'changes' }, failed.map((x) => h('li', {}, `${x.status} ${x.label}`))) : null,
+      late.length ? h('p', { class: 'note' }, `The query index isn't ready yet (${late[0].status}); the records, the front door and SC Studio work without it. Press Write again later to build it.`) : null,
       r.frontdoor ? h('p', {}, 'Front door: ', h('a', { href: r.frontdoor, target: '_blank', rel: 'noopener' }, r.frontdoor)) : null,
       r.log?.length ? h('details', {}, h('summary', {}, 'What else Apply did'), h('pre', { class: 'log' }, r.log.join('\n'))) : null,
     ].filter(Boolean));
