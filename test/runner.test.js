@@ -31,6 +31,9 @@ test('site names come from the brand', async () => {
   assert.equal(siteNameFor('https://marketing-site.templates.contentful.com/'), 'onboard-contentful');
   assert.equal(siteNameFor('https://main--wknd-adventures--aemxsc.aem.live/'), 'onboard-wknd-adventures');
   assert.equal(siteNameFor('http://localhost:3200/'), 'onboard-local');
+  // a hosting platform's domain is not the brand
+  assert.equal(siteNameFor('https://nexsanity-os.vercel.app/'), 'onboard-nexsanity-os');
+  assert.equal(siteNameFor('https://acme.netlify.app/'), 'onboard-acme');
 });
 
 test('front door: Edge Delivery serves its pages, and its code only for its pages', async () => {

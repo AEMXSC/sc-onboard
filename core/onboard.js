@@ -28,6 +28,9 @@ export function siteNameFor(appUrl) {
   const eds = /^[a-z0-9-]+?--([a-z0-9-]+?)--[a-z0-9-]+\.aem\.(live|page)$/.exec(host);
   if (eds) return `onboard-${slugify(eds[1], 40)}`;
   if (host === 'localhost' || /^[\d.]+$/.test(host)) return 'onboard-local';
+  // on a hosting platform's domain, the app's own name is the label before it: "acme.vercel.app" → "onboard-acme"
+  const hosted = /^(?:.+\.)?([a-z0-9-]+)\.(vercel\.app|netlify\.app|pages\.dev|workers\.dev|github\.io|onrender\.com|herokuapp\.com|fly\.dev|web\.app|firebaseapp\.com|azurestaticapps\.net|amplifyapp\.com)$/.exec(host);
+  if (hosted) return `onboard-${slugify(hosted[1], 40)}`;
   const parts = host.split('.').filter((p) => !/^(www|com|co|org|net|io|ca|uk|au|de|fr|app|dev)$/.test(p));
   return `onboard-${slugify(parts.at(-1) ?? host, 40)}`;
 }
