@@ -240,6 +240,15 @@ button, input, select { font: inherit; color: inherit; }
 .bar.low > span { background: var(--warn); }
 .changes { margin: 0; padding-left: 18px; font-size: 13px; }
 
+/* settings */
+.panel { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.panel-title { margin: 0; font-size: 15px; }
+.connections { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.connections li { display: flex; gap: 8px; align-items: center; }
+.connections .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--s2-gray-400, #c6c6c6); }
+.connections .dot.on { background: var(--ok); }
+.warning { padding: 12px 14px; border: 1px solid var(--s2-orange-300, #ffc68a); border-radius: 8px; background: var(--s2-orange-100, #fff1e0); font-size: 13px; }
+
 /* dialog */
 .dialog { width: min(620px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--radius); box-shadow: 0 20px 50px rgb(0 0 0 / 25%); }
 .dialog::backdrop { background: rgb(0 0 0 / 30%); }

@@ -51,6 +51,8 @@ should be skipped; ask about headers and footers.
 
 ## 3. Apply to Experience Workspace (ask first)
 
+A new site? Create it on Helix 6 (the screen's "This is a new site", or Settings' defaults); never switch an existing site's content source.
+
 ```bash
 node runner/cli.mjs apply <name>                                   # dry run: show it to the person
 node runner/cli.mjs apply <name> --write [--build-index]           # after they say yes

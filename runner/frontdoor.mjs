@@ -18,7 +18,8 @@ export function frontdoorConfig(proposal, { origin } = {}) {
   const routes = {};
   for (const b of p.bindings) {
     (routes[b.route] ??= []).push({
-      selector: b.selector, path: b.path, field: b.field, aue: b.aue ?? null,
+      // the element in the server's HTML (what the edge rewrites); else the hydrated page's selector
+      selector: b.ssr ?? b.selector, path: b.path, field: b.field, aue: b.aue ?? null,
       label: titles.get(`${modelOf.get(b.path)}.${String(b.field).split('/')[0]}`) ?? b.field,
     });
   }

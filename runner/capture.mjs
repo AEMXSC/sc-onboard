@@ -155,6 +155,43 @@ function inventory(annotations = []) {
   return { title: document.title, elements: out, links, sc, unmatched };
 }
 
+/**
+ * Runs in the page as the server sends it (JavaScript off): for each element found with JavaScript
+ * on, the selector of the same element here (same tag, same text or image), or null. The front
+ * door rewrites the server's HTML at the edge, so it needs these.
+ */
+function locate(items) {
+  const named = (c) => /^[A-Za-z][w-]*$/.test(c) && !/^(Mui|css-|jss|sc-|emotion-|chakra-|svelte-|astro-)|[_-][a-zA-Z0-9]{5,}$|d{3,}/.test(c);
+  const step = (el) => {
+    if (el.id && /^[A-Za-z][w-]*$/.test(el.id)) return `#${el.id}`;
+    const tag = el.tagName.toLowerCase();
+    const same = [...el.parentElement.children].filter((c) => c.tagName === el.tagName);
+    const cls = [...el.classList].find((c) => named(c) && same.filter((x) => x.classList.contains(c)).length === 1);
+    if (cls) return `${tag}.${cls}`;
+    return same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(el) + 1})` : tag;
+  };
+  const selector = (el) => {
+    const parts = [];
+    for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      parts.unshift(step(n));
+      if (parts[0].startsWith('#')) break;
+    }
+    return parts.join(' > ');
+  };
+  const norm = (t) => (t ?? '').replace(/s+/g, ' ').trim();
+  const used = new Set();
+  return items.map(({ tag, text, src }) => {
+    const candidates = [...document.querySelectorAll(tag)].filter((el) => !used.has(el) && (src
+      ? (el.getAttribute('src') ?? '').split('?')[0] === src.split('?')[0] || el.currentSrc === src || el.src === src
+      : norm(el.textContent) === norm(text)));
+    if (!candidates.length) return null;
+    used.add(candidates[0]);
+    const sel = selector(candidates[0]);
+    // the selector must find this element first in the server's HTML, as HTMLRewriter would
+    return document.querySelector(sel) === candidates[0] || document.querySelectorAll(sel).length === 1 ? sel : null;
+  });
+}
+
 /** The page's visible text without JavaScript: what a non-rendering crawler reads. */
 export function textWithoutJs(html) {
   return html
@@ -186,6 +223,7 @@ export async function capture(url, outDir, { maxRoutes = MAX_ROUTES, log = () =>
   await mkdir(join(outDir, 'screenshots'), { recursive: true });
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const noJs = await browser.newContext({ viewport: { width: 1280, height: 900 }, javaScriptEnabled: false });
   const routes = [];
   const endpoints = new Map();
   const queue = [start.pathname.replace(/\/+$/, '') || '/'];
@@ -216,6 +254,12 @@ export async function capture(url, outDir, { maxRoutes = MAX_ROUTES, log = () =>
       await page.waitForTimeout(SETTLE_MS);
       const inv = await page.evaluate(inventory, annotations.filter((a) => a.route === route));
       if (inv.unmatched.length) log(`stardust: on ${route}, no element matches ${inv.unmatched.join(', ')}`);
+      // the same elements in the server's HTML (JavaScript off), for the front door
+      const plain = await noJs.newPage();
+      await plain.goto(target, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
+      const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : (e.kind === 'rich' ? e.text : e.text), src: e.kind === 'image' ? e.src : null }))).catch(() => []);
+      await plain.close();
+      inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
       const shot = `screenshots/${routes.length + 1}.png`;
       await page.screenshot({ path: join(outDir, shot), fullPage: true });
       const raw = await (await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();

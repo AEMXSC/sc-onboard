@@ -4,6 +4,9 @@
  * Claude Code sign-in. Opened inside Experience Workspace, the screen calls this API too.
  *
  *   GET  /api/health                       is the runner up, and can it review with Claude
+ *   GET  /api/settings                     project connections and defaults, agent permissions (never tokens)
+ *   PUT  /api/settings                     save them; custom tokens are held in memory only
+ *   POST /api/sites                        { org, site, helix6, codeRepo }: create a new site (needs the write permission)
  *   GET  /api/runs                         every run, newest first
  *   POST /api/runs                         start one: { url, site, name?, root?, pages?, cms? }
  *   GET  /api/runs/:name                   its run.json (status, log, timings, readability, cost)
@@ -22,7 +25,9 @@ import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateProposal, withDecision } from '../core/proposal.js';
-import { applyRun } from './apply.mjs';
+import { applyRun, daToken } from './apply.mjs';
+import { loadSettings, requirePermission, saveSettings, status, tokens } from './settings.mjs';
+import { createSite } from './site.mjs';
 import { RUNS, readJson, runDir, runOnboarding } from './pipeline.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -70,6 +75,16 @@ async function listRuns() {
 async function api(req, res, parts) {
   const [, , name, sub, file] = parts;
   if (parts[1] === 'health') return send(res, 200, { ok: true, claude: claudeAvailable(), runs: RUNS });
+  if (parts[1] === 'settings' && req.method === 'GET') return send(res, 200, { ...(await loadSettings()), status: status() });
+  if (parts[1] === 'settings' && req.method === 'PUT') return send(res, 200, { ...(await saveSettings(await body(req))), status: status() });
+  if (parts[1] === 'sites' && req.method === 'POST') {
+    await requirePermission('write');
+    const o = await body(req);
+    const bearer = await daToken(/^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? tokens().imsToken);
+    const fetchFn = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}` } });
+    const d = (await loadSettings()).defaults;
+    return send(res, 201, await createSite({ org: o.org, site: o.site, helix6: o.helix6 ?? d.helix6, codeRepo: o.codeRepo || d.codeRepo }, fetchFn));
+  }
   if (parts[1] !== 'runs') return send(res, 404, { error: 'Not found' });
   if (!name && req.method === 'GET') return send(res, 200, await listRuns());
   if (!name && req.method === 'POST') {
@@ -103,11 +118,12 @@ async function api(req, res, parts) {
   }
   if (sub === 'pr' && req.method === 'POST') {
     const { openPr, prepareChanges } = await import('./pr.mjs');
-    if (file === 'open') return send(res, 200, { url: await openPr(name) });
+    await requirePermission('git');
+    if (file === 'open') return send(res, 200, { url: await openPr(name, { gitToken: tokens().gitToken }) });
     const o = await body(req);
     if (running.has(`pr:${name}`)) return send(res, 409, { error: 'Already preparing the changes' });
     running.add(`pr:${name}`);
-    prepareChanges(name, { repo: o.repo, appDir: o.appDir || '.' }).catch(async (e) => {
+    prepareChanges(name, { repo: o.repo, appDir: o.appDir || '.', gitToken: tokens().gitToken }).catch(async (e) => {
       const r = await readJson(join(dir, 'run.json'), {});
       r.pr = { error: e.message, at: new Date().toISOString() };
       await writeFile(join(dir, 'run.json'), JSON.stringify(r, null, 1));
@@ -116,9 +132,10 @@ async function api(req, res, parts) {
   }
   if (sub === 'apply' && req.method === 'POST') {
     const o = await body(req);
-    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (o.write) await requirePermission('write');
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1] ?? tokens().imsToken ?? undefined;
     const lines = [];
-    const r = await applyRun(name, { write: Boolean(o.write), assets: o.assets, aemRepo: o.aemRepo || null, publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), overwrite: Boolean(o.overwrite), token, log: (l) => lines.push(l) });
+    const r = await applyRun(name, { write: Boolean(o.write), assets: o.assets, aemRepo: o.aemRepo || (await loadSettings()).defaults.aemRepo || null, aemToken: tokens().aemToken, publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), overwrite: Boolean(o.overwrite), token, log: (l) => lines.push(l) });
     return send(res, 200, { ...r, log: lines });
   }
   return send(res, 404, { error: 'Not found' });

@@ -23,6 +23,10 @@ moves to EW.
 7. **Changes the app** (with repo access). **Prepare code changes** clones the repo (this machine's `gh` sign-in; no token pasted anywhere), branches, adds a small data layer (`templates/sc.ts`) and has Claude Code rewire the components to read records on the server with SC Studio's markup; it builds, starts and `verify`s the changed app (parity, records marked, AI readability after). **Open PR** is a separate step, after you've seen the diff.
 8. **Or, with no repo: the front door.** `frontdoor/` is a Cloudflare Worker in front of the app, wherever it runs: it applies the bindings at the edge (record wrappers, `data-aue-*`, the `sc:site` tag and the bridge) and serves EW's published values in the HTML. The app is editable in SC Studio and readable by AI crawlers without a code change; Edge Delivery pages can share the domain.
 
+**Settings**, as Experience Modernization Agent's: the project's connections (GitHub through this computer's `gh` sign-in, Experience Workspace, Claude Code, an AEM token), defaults (site, code repository for new sites, **Helix 6 for new sites**), and two agent permissions that start off: writing to EW and AEM with your sign-in, and Claude Code using your git credentials (optionally with a fine-grained token scoped to the app's repository). Custom tokens stay in the runner's memory.
+
+**New sites start on Helix 6** (the Source Bus): records, images, the index and publishing all work there (tested on `aemxsc/sc-onboard-h6`). An existing site is never switched.
+
 **Optional: Stardust names.** Run `/stardust:extract <url> --prep` and `/stardust:direct --prep` (adobe/skills v0.55+), pass the folder with `--stardust`: the crawl evaluates Stardust's confirmed components in the live page, and models and fields take the names a person confirmed there.
 
 ## Results so far
@@ -89,7 +93,7 @@ timings, counts, AI readability and the AI cost (the cost of one onboarding).
 ## Not yet
 
 - **Hosting readiness**: whether the app builds for Cloudflare, per customer.
-- **Front door and browser-rendered content**: content an app renders only in the browser isn't in the HTML the edge sees; the PR (server reads) covers it.
+- **Front door and browser-rendered content**: content an app renders only in the browser isn't in the HTML the edge sees; the PR (server reads) covers it. The crawl records each element's selector in the server's HTML too (JavaScript off), since React apps' server HTML and hydrated page differ; elements it can't find there (about 1 in 6 on Contentful's template) aren't rewritten at the edge.
 - **Dynamic Media delivery URLs** for AEM Assets (today: the publish URL).
 - **Nested list fields** edit in SC Studio's panel, not in place.
 - **A hosted runner**, for people without Node and Claude Code.

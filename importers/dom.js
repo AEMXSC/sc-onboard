@@ -311,7 +311,7 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
         data[fname] = l.items.map((item) => Object.fromEntries(item.obs.map((o) => [subOf.get(o.key).fname, storedValue(subOf.get(o.key).kind, o.value)])));
         l.items.forEach((item, i) => item.obs.forEach((o) => {
           const sf = subOf.get(o.key);
-          proposal.bindings.push({ route: item.route, selector: o.el.selector, path, field: `${fname}/${i}/${sf.fname}`, aue: aueType(sf.kind), sample: sampleOf(o.value) });
+          proposal.bindings.push({ route: item.route, selector: o.el.selector, ...(o.el.ssrSelector ? { ssr: o.el.ssrSelector } : {}), path, field: `${fname}/${i}/${sf.fname}`, aue: aueType(sf.kind), sample: sampleOf(o.value) });
         }));
       }
       proposal.records.push({ path, model: m.name, title: String(titleObs?.value ?? slugBase).replace(/<[^>]+>/g, '').slice(0, 120), data });
@@ -319,13 +319,13 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
         const f = m.fieldOf.get(o.extraCopy ? r.obs.find((x) => !x.extraCopy && x.source === o.source && norm(x.value) === norm(o.value))?.key ?? o.key : o.key);
         if (!f) continue;
         const route = o.route ?? r.copies.find((c) => c.elements?.includes(o.el))?.route ?? r.route;
-        proposal.bindings.push({ route, selector: o.el.selector, path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
+        proposal.bindings.push({ route, selector: o.el.selector, ...(o.el.ssrSelector ? { ssr: o.el.ssrSelector } : {}), path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
       }
       // the same record shown on other routes (deduped copies): bind each copy's elements too
       for (const c of r.copies.slice(1).filter((x) => x.type === r.type)) {
         c.obs.forEach((o, i) => {
           const f = m.fieldOf.get(o.key);
-          if (f && !o.hidden && r.obs[i]) proposal.bindings.push({ route: c.route, selector: o.el.selector, path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
+          if (f && !o.hidden && r.obs[i]) proposal.bindings.push({ route: c.route, selector: o.el.selector, ...(o.el.ssrSelector ? { ssr: o.el.ssrSelector } : {}), path, field: f.fname, aue: aueType(f.kind), sample: sampleOf(o.value) });
         });
       }
     }

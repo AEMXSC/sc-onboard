@@ -19,6 +19,7 @@
       </div>
       <div class="rail-body">
         <button type="button" class="primary wide" id="new">New onboarding</button>
+        <button type="button" class="ghost wide" id="settings-open">Settings</button>
         <ul class="runs" id="runs"></ul>
       </div>
     </aside>
@@ -43,6 +44,7 @@
               <input name="pages" type="number" min="1" max="40" value="12">
             </label>
           </div>
+          <label class="check"><input type="checkbox" name="newSite"> This is a new site: create it (on Helix 6 unless Settings say otherwise)</label>
           <fieldset class="field">
             <legend>Content source</legend>
             <div class="segmented" role="group" aria-label="Content source" id="source">
@@ -84,6 +86,41 @@
           <div class="actions">
             <button type="submit" class="primary">Start</button>
             <span class="status" id="start-status" role="status"></span>
+          </div>
+        </form>
+      </div>
+
+      <!-- settings, as Experience Modernization Agent's: the project and the agent's permissions -->
+      <div class="view" id="settings-view" hidden>
+        <div class="toolbar"><h2 class="title">Settings</h2></div>
+        <form class="start" id="settings">
+          <section class="panel">
+            <h3 class="panel-title">Project</h3>
+            <ul class="connections" id="connections"></ul>
+            <div class="row">
+              <label class="field">Default Experience Workspace site <input name="site" placeholder="org/site" autocomplete="off"></label>
+              <label class="field">Code repository for new sites <input name="codeRepo" placeholder="owner/repo" autocomplete="off"></label>
+            </div>
+            <label class="check"><input type="checkbox" name="helix6"> New sites start on Helix 6 (Source Bus: native versions, where native JSON storage lands)</label>
+            <label class="field"><span>AEM author for AEM Assets <span class="hint">else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
+          </section>
+          <section class="panel">
+            <h3 class="panel-title">Agent permissions</h3>
+            <label class="check"><input type="checkbox" name="write"> <strong>Allow SC Onboard to write to Experience Workspace and AEM with my sign-in</strong></label>
+            <p class="note">Apply writes models, records and images, previews and publishes them, and can create new sites, as you. Nothing is written until you press Write; this switch is what allows it at all.</p>
+            <label class="field"><span>Custom IMS token <span class="hint">optional: else your sign-in on this computer</span></span><input name="imsToken" type="password" autocomplete="off"></label>
+            <label class="field"><span>AEM token <span class="hint">for AEM Assets: e.g. the author's Developer Console local development token</span></span><input name="aemToken" type="password" autocomplete="off"></label>
+            <label class="check"><input type="checkbox" name="git"> <strong>Allow Claude Code to use my git credentials</strong></label>
+            <div class="warning" role="note">
+              <strong>You are granting elevated access.</strong>
+              Claude Code can clone and push to any repository your credentials reach (this computer's <code>gh</code> sign-in), and what it does can be hard to predict. Review every diff before Open PR. A fine-grained token scoped to the app's repository is strongly recommended.
+            </div>
+            <label class="field"><span>Custom git token <span class="hint">optional, recommended: a fine-grained token for the app's repository</span></span><input name="gitToken" type="password" autocomplete="off"></label>
+            <p class="note">Tokens are held in the runner's memory only, never saved, and are gone when it restarts.</p>
+          </section>
+          <div class="actions">
+            <button type="submit" class="primary">Save</button>
+            <span class="status" id="settings-status" role="status"></span>
           </div>
         </form>
       </div>

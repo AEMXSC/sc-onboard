@@ -70,19 +70,22 @@ async function loadRuns() {
   if (!state.runs.length) $('runs').append(h('li', { class: 'note' }, 'No runs yet.'));
 }
 
+function showView(id) {
+  for (const v of ['start-view', 'run-view', 'settings-view']) $(v).hidden = v !== id;
+}
+
 function showStart() {
   state.current = null;
   clearInterval(state.poll);
-  $('start-view').hidden = false;
-  $('run-view').hidden = true;
+  showView('start-view');
+  if (state.settings?.defaults.site && !$('start').site.value) $('start').site.value = state.settings.defaults.site;
   loadRuns().catch(() => {});
 }
 
 async function openRun(name) {
   state.current = name;
   state.proposal = null;
-  $('start-view').hidden = true;
-  $('run-view').hidden = false;
+  showView('run-view');
   $('run-title').textContent = name;
   $('tab-candidates').replaceChildren();
   $('tab-report').replaceChildren();
@@ -308,6 +311,49 @@ async function applyCall(write) {
   }
 }
 
+/* ---- settings ---- */
+
+function renderSettings() {
+  const st = state.settings;
+  const f = $('settings');
+  const c = st.status;
+  const row = (on, text) => h('li', {}, h('span', { class: `dot${on ? ' on' : ''}` }), text);
+  $('connections').replaceChildren(
+    row(c.github.connected, c.github.connected ? `GitHub: connected as ${c.github.login ?? 'you'} (this computer's gh sign-in)${c.github.customToken ? ', custom token set' : ''}` : 'GitHub: not connected. On this computer, run: gh auth login'),
+    row(Boolean(c.ew.local?.saved || c.ew.customToken || state.token), state.token ? 'Experience Workspace: your session here' : c.ew.local?.saved ? `Experience Workspace: signed in on this computer${c.ew.local.expires ? ` until ${new Date(c.ew.local.expires).toLocaleString()}` : ''}` : 'Experience Workspace: not signed in. Run: npx github:adobe-rnd/da-auth-helper token'),
+    row(c.claude.available, c.claude.available ? `Claude Code: ${c.claude.version}` : 'Claude Code: not installed (the review and the code changes need it)'),
+    row(c.aem.token, c.aem.token ? 'AEM token: set (for AEM Assets)' : 'AEM token: not set (only needed for AEM Assets)'),
+  );
+  f.site.value = st.defaults.site; f.codeRepo.value = st.defaults.codeRepo; f.helix6.checked = st.defaults.helix6; f.aemRepo.value = st.defaults.aemRepo;
+  f.write.checked = st.permissions.write; f.git.checked = st.permissions.git;
+}
+
+async function openSettings() {
+  state.current = null;
+  clearInterval(state.poll);
+  showView('settings-view');
+  state.settings = await api('/api/settings');
+  renderSettings();
+}
+
+async function saveSettingsForm(e) {
+  e.preventDefault();
+  const f = e.target;
+  const tokens = Object.fromEntries(['imsToken', 'aemToken', 'gitToken'].filter((k) => f[k].value).map((k) => [k, f[k].value]));
+  try {
+    state.settings = await api('/api/settings', { method: 'PUT', body: JSON.stringify({
+      permissions: { write: f.write.checked, git: f.git.checked },
+      defaults: { site: f.site.value.trim(), codeRepo: f.codeRepo.value.trim(), helix6: f.helix6.checked, aemRepo: f.aemRepo.value.trim() },
+      tokens,
+    }) });
+    ['imsToken', 'aemToken', 'gitToken'].forEach((k) => { f[k].value = ''; }); // never kept in the page
+    renderSettings();
+    $('settings-status').className = 'status'; $('settings-status').textContent = 'Saved.';
+  } catch (err) {
+    $('settings-status').className = 'status err'; $('settings-status').textContent = err.message;
+  }
+}
+
 /* ---- start ---- */
 
 async function start(e) {
@@ -326,6 +372,14 @@ async function start(e) {
   $('start-status').className = 'status';
   $('start-status').textContent = 'Starting…';
   try {
+    if (f.newSite.checked) {
+      const [org, site] = input.site.split('/');
+      $('start-status').textContent = `Creating ${input.site}…`;
+      const headers = state.token ? { Authorization: `Bearer ${state.token}` } : {};
+      const made = await api('/api/sites', { method: 'POST', headers, body: JSON.stringify({ org, site }) });
+      $('start-status').textContent = `Created ${input.site} (Helix ${made.helix}). Starting…`;
+      f.newSite.checked = false;
+    }
     const { name } = await api('/api/runs', { method: 'POST', body: JSON.stringify(input) });
     ['cfToken', 'csToken', 'sanityToken', 'apiKey'].forEach((n) => { f[n].value = ''; }); // never kept in the page
     $('start-status').textContent = '';
@@ -338,6 +392,8 @@ async function start(e) {
 
 async function init() {
   $('new').addEventListener('click', showStart);
+  $('settings-open').addEventListener('click', () => openSettings().catch((e) => window.alert(e.message)));
+  $('settings').addEventListener('submit', saveSettingsForm);
   $('refresh').addEventListener('click', () => (state.current ? refreshRun() : loadRuns()));
   $('start').addEventListener('submit', start);
   document.querySelectorAll('#source .segment').forEach((b) => b.addEventListener('click', () => {
@@ -368,6 +424,8 @@ async function init() {
     $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, `SC Onboard's runner isn't running on this computer. Start it with: npx github:AEMXSC/sc-onboard serve`));
   }
   state.token = await ewToken();
+  state.settings = await api('/api/settings').catch(() => null);
+  if (state.settings?.defaults.site) $('start').site.value = state.settings.defaults.site;
   await loadRuns().catch(() => {});
   const fromHash = window.location.hash.slice(1);
   if (fromHash && state.runs.some((r) => r.name === fromHash)) openRun(fromHash);

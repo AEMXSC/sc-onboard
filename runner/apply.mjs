@@ -41,7 +41,7 @@ async function aemRepository(proposal, bearer) {
   return null;
 }
 
-export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, publish = true, buildIndex = false, overwrite = false, token, log = () => {} } = {}) {
+export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, aemToken = null, publish = true, buildIndex = false, overwrite = false, token, log = () => {} } = {}) {
   const dir = runDir(name);
   const proposal = await readJson(join(dir, 'proposal.json'));
   if (!proposal) throw new Error(`No proposal for run "${name}"`);
@@ -77,8 +77,9 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
   // AEM Assets takes its own token (AEM_TOKEN): never the Experience Workspace sign-in
   let aemFetch = null;
   if (assets === 'aem') {
-    if (!process.env.AEM_TOKEN) throw new Error('AEM Assets needs AEM_TOKEN: an access token for that AEM author (e.g. its Developer Console local development token)');
-    aemFetch = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${process.env.AEM_TOKEN}` } });
+    const aem = aemToken ?? process.env.AEM_TOKEN;
+    if (!aem) throw new Error('AEM Assets needs an AEM token for that author (Settings, or AEM_TOKEN; e.g. its Developer Console local development token)');
+    aemFetch = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${aem}` } });
   }
   const results = await runApply(ops, fetchFn, { log, aemFetch, sourceBus });
   const ok = results.every((r) => r.ok) && results.length === ops.length;

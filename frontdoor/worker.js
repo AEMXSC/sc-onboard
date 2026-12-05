@@ -50,6 +50,7 @@ export default {
     const upstream = await fetch(target, { method: request.method, headers, body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body, redirect: 'manual' });
 
     const res = new Response(upstream.body, upstream);
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow'); // a demo copy of someone's site stays out of search
     const location = res.headers.get('Location');
     if (location) res.headers.set('Location', location.replace(origin.origin, url.origin));
     if (!(res.headers.get('Content-Type') ?? '').includes('text/html')) return res;

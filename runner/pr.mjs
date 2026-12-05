@@ -82,7 +82,8 @@ ${JSON.stringify(bindings)}`;
 }
 
 /** Clone, branch, change, build, verify. Returns a summary; saves runs/<name>/pr.json and pr.diff. */
-export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet', startArgs, log = () => {} } = {}) {
+export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet', startArgs, gitToken = null, log = () => {} } = {}) {
+  const gitEnv = gitToken ? { GH_TOKEN: gitToken, GITHUB_TOKEN: gitToken } : {};
   const dir = runDir(name);
   const proposal = await readJson(join(dir, 'proposal.json'));
   const runInfo = await readJson(join(dir, 'run.json'), {});
@@ -92,7 +93,7 @@ export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet
   await rm(work, { recursive: true, force: true });
   const gh = GITHUB.exec(repo ?? '');
   if (repo && existsSync(repo)) await must('git', ['clone', '--quiet', resolve(repo), work], {}, 'Cloning the app');
-  else if (gh) await must('gh', ['repo', 'clone', `${gh[1]}/${gh[2]}`, work, '--', '--quiet'], {}, 'Cloning the app with gh (is `gh auth login` done?)');
+  else if (gh) await must('gh', ['repo', 'clone', `${gh[1]}/${gh[2]}`, work, '--', '--quiet'], { env: gitEnv }, 'Cloning the app with gh (is `gh auth login` done?)');
   else throw new Error('Give the app\'s repository: a GitHub URL (owner/repo) or a local folder');
   const branch = `sc/onboard-${name}`;
   await must('git', ['checkout', '-q', '-b', branch], { cwd: work }, 'Creating the branch');
@@ -146,7 +147,8 @@ export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet
 }
 
 /** Commit, push and open the PR. Only when a person says so. */
-export async function openPr(name, { log = () => {} } = {}) {
+export async function openPr(name, { gitToken = null, log = () => {} } = {}) {
+  const env = gitToken ? { GH_TOKEN: gitToken, GITHUB_TOKEN: gitToken } : {};
   const dir = runDir(name);
   const pr = await readJson(join(dir, 'pr.json'));
   const run = await readJson(join(dir, 'run.json'), {});
@@ -161,13 +163,15 @@ export async function openPr(name, { log = () => {} } = {}) {
 
 **Cost**: Claude review $${(run.cost?.aiUsd ?? 0).toFixed(3)}, code changes $${(pr.ai.usd ?? 0).toFixed(3)}
 
-Edit it: https://da.live/app/aemxsc/sc-studio/studio?app=<this app's URL>
+Edit it: https://da.live/app/aemxsc/sc-studio/studio?app=<this app's URL>${pr.note ? `
+
+> ${pr.note}` : ''}
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)`;
   await must('git', ['add', '-A'], { cwd: pr.work }, 'git add');
   await must('git', ['commit', '-q', '-m', 'feat: read content from Experience Workspace (SC Onboard)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'], { cwd: pr.work }, 'git commit');
-  await must('git', ['push', '-q', '-u', 'origin', pr.branch], { cwd: pr.work }, 'git push');
-  const out = await must('gh', ['pr', 'create', '--title', 'Read content from Experience Workspace (SC Onboard)', '--body', body, '--head', pr.branch], { cwd: pr.work }, 'gh pr create');
+  await must('git', ['push', '-q', '-u', 'origin', pr.branch], { cwd: pr.work, env }, 'git push');
+  const out = await must('gh', ['pr', 'create', '--title', 'Read content from Experience Workspace (SC Onboard)', '--body', body, '--head', pr.branch], { cwd: pr.work, env }, 'gh pr create');
   const url = out.trim().split('\n').find((l) => l.startsWith('https://')) ?? out.trim();
   log(`PR: ${url}`);
   run.pr = { ...run.pr, url, openedAt: new Date().toISOString() };
