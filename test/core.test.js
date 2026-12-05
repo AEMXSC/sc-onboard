@@ -313,3 +313,21 @@ test('apply: a copied image is published and the record holds its public media U
     assert.equal(doc.data.ximage, 'https://main--sc-onboard-testbed--aemxsc.aem.live/ridgeline/product/.cedar-raised-bed/media_abc.jpg');
   }
 });
+
+test('review over the API: answer through the patch tool, checked patch, cost from usage', async () => {
+  const { reviewWithApi } = await import('../core/review-api.js');
+  let sent;
+  const fetchFn = async (url, init) => {
+    sent = { url, headers: init.headers, body: JSON.parse(init.body) };
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { models: [{ name: 'author', rename: 'writer' }] } }], usage: { input_tokens: 1000, output_tokens: 100 } });
+  };
+  const r = await reviewWithApi(proposalFromKey(), { apiKey: 'k', fetchFn });
+  assert.equal(sent.url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(sent.headers['x-api-key'], 'k');
+  assert.equal(sent.body.tools[0].name, 'patch');
+  assert.match(sent.body.system, /calling the patch tool/);
+  assert.ok(r.applied.includes('model author → writer'));
+  assert.equal(r.costUsd, (1000 * 3 + 100 * 15) / 1e6);
+  await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: '', fetchFn }), /No Claude API key/);
+  await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'bad key' } }, { status: 401 }) }), /bad key/);
+});

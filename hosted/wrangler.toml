@@ -1,0 +1,31 @@
+# SC Onboard's hosted runner: the Onboard screen's API in the cloud, as Experience Modernization
+# Agent runs. Crawls with Browser Rendering, keeps runs in R2, runs them as Workflows, reviews with
+# Claude's API, writes to Experience Workspace with the signed-in author's own token.
+#   npx wrangler deploy
+#   npx wrangler secret put ANTHROPIC_API_KEY
+name = "sc-onboard-api"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[browser]
+binding = "BROWSER"
+
+[[r2_buckets]]
+binding = "RUNS"
+bucket_name = "sc-onboard-runs"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "7cc94140a9034ddebe75d8d7e439ade7"
+
+[[workflows]]
+name = "sc-onboard-run"
+binding = "ONBOARD"
+class_name = "OnboardWorkflow"
+
+[vars]
+ORG = "aemxsc"
+CODE_REPO = "aemxsc/sc-onboard-sites"
+FRONTDOOR_DOMAIN = "aemxsc.com"

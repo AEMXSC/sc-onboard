@@ -17,7 +17,7 @@ import { emptyProposal, slugify } from '../core/proposal.js';
 import { aueType, objectSchema } from '../core/schema-map.js';
 import { norm } from '../core/values.js';
 import { camel, classesOf, fieldName, inferKind, modelName, plural, storedValue, unique } from './infer.js';
-import { propertyFor } from './stardust.js';
+import { propertyFor } from './stardust-names.js';
 
 const CMS_ENDPOINT = /contentful|ctfassets|contentstack|sanity\.io|graphql|execute\.json|\/api\/cms|da\.live|aem\.(page|live)|adobeaemcloud/i;
 const HEADING = /^h[1-4]$/;

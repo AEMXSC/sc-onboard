@@ -1,0 +1,16 @@
+{
+  "name": "sc-onboard-hosted",
+  "private": true,
+  "type": "module",
+  "description": "SC Onboard's hosted runner (Cloudflare Worker): Browser Rendering, R2, Workflows, Claude API",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "dependencies": {
+    "@cloudflare/playwright": "^1.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

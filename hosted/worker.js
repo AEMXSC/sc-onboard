@@ -1,0 +1,177 @@
+/*
+ * SC Onboard's hosted runner (Cloudflare Worker). The same API as the local runner
+ * (runner/serve.mjs), on core/ unchanged:
+ *   GET  /api/health                     up, and can it review with Claude
+ *   GET  /api/settings                   what's connected (hosted: the EW session, Claude, GitHub App)
+ *   GET  /api/runs                       every run, newest first
+ *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite? }
+ *   GET  /api/runs/:name                 run.json
+ *   GET  /api/runs/:name/proposal        proposal.json
+ *   PUT  /api/runs/:name/decisions       { id, decision }
+ *   GET  /api/runs/:name/screenshots/:n  a page screenshot
+ *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config
+ * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
+ * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
+ */
+import { WorkflowEntrypoint } from 'cloudflare:workers';
+import { launch } from '@cloudflare/playwright';
+import { checkExisting, planApply, runApply } from '../core/apply.js';
+import { crawl } from '../core/crawl.js';
+import { frontdoorConfig } from '../core/frontdoor.js';
+import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
+import { validateProposal, withDecision } from '../core/proposal.js';
+import { reviewWithApi } from '../core/review-api.js';
+import { createSite } from '../core/site.js';
+
+const ORIGINS = /^(https:\/\/([a-z0-9-]+\.)*(da\.live|aem\.live|aem\.page)|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
+
+/** R2 as a run's store. */
+const r2Store = (bucket, name) => ({ put: (key, data) => bucket.put(`runs/${name}/${key}`, data) });
+async function readJson(bucket, key) {
+  const o = await bucket.get(key);
+  return o ? o.json() : null;
+}
+
+/** The caller's EW token, proven against the org (it can list the org in Experience Workspace). */
+async function ewUser(request, org) {
+  const token = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+  if (!token) throw Object.assign(new Error('Sign in to Experience Workspace (open SC Onboard from Experience Workspace)'), { status: 401 });
+  const res = await fetch(`https://admin.da.live/list/${org}/`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw Object.assign(new Error(`Your Experience Workspace sign-in has no access to ${org}`), { status: 403 });
+  return token;
+}
+
+const authed = (token) => (url, init = {}) => fetch(url, {
+  ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, 'x-content-source-authorization': `Bearer ${token}` },
+});
+
+/** The onboarding run, as a Workflow: it outlives the request that started it. */
+export class OnboardWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const o = event.payload;
+    await step.do('onboard', { retries: { limit: 0, delay: '1 second' }, timeout: '15 minutes' }, async () => {
+      const store = r2Store(this.env.RUNS, o.name);
+      await onboard(o, {
+        crawl: (url, opts) => crawl(url, { ...opts, launch: () => launch(this.env.BROWSER) }),
+        store,
+        review: (proposal, { log }) => reviewWithApi(proposal, { apiKey: this.env.ANTHROPIC_API_KEY, log }),
+        extra: { hosted: true },
+      }).catch(() => {}); // a failure is recorded in run.json
+      return { name: o.name };
+    });
+  }
+}
+
+async function api(request, env, parts) {
+  const [, , name, sub, file] = parts;
+  if (parts[1] === 'health') return json({ ok: true, hosted: true, claude: Boolean(env.ANTHROPIC_API_KEY) });
+  if (parts[1] === 'settings') {
+    return json({
+      hosted: true,
+      permissions: { write: true, git: false },
+      defaults: { site: '', helix6: true, codeRepo: env.CODE_REPO, aemRepo: '' },
+      status: {
+        github: { connected: false, login: null, note: 'The GitHub App is next; until then the PR step runs on your computer (sc-onboard pr).' },
+        ew: { session: true },
+        claude: { available: Boolean(env.ANTHROPIC_API_KEY), version: 'Claude API' },
+        aem: { token: false },
+      },
+    });
+  }
+  if (parts[1] !== 'runs') return json({ error: 'Not found' }, 404);
+  const token = await ewUser(request, env.ORG);
+
+  if (!name && request.method === 'GET') {
+    const list = await env.RUNS.list({ prefix: 'runs/', delimiter: '/' });
+    const runs = await Promise.all(list.delimitedPrefixes.map((p) => readJson(env.RUNS, `${p}run.json`)));
+    return json(runs.filter(Boolean).map(({ log, review, ...r }) => r).sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt))));
+  }
+  if (!name && request.method === 'POST') {
+    const input = await request.json();
+    const o = runOptions(input, { org: env.ORG });
+    if (o.org !== env.ORG) return json({ error: `Sites are made in ${env.ORG}` }, 400);
+    const existing = await readJson(env.RUNS, `runs/${o.name}/run.json`);
+    if (existing?.status === 'running') return json({ error: `"${o.name}" is already running` }, 409);
+    if (o.createSite) {
+      const found = await authed(token)(`https://admin.hlx.page/config/${o.org}/sites/${o.site}.json`);
+      if (found.status === 404) await createSite({ org: o.org, site: o.site, helix6: true, codeRepo: env.CODE_REPO }, authed(token));
+    }
+    await env.RUNS.put(`runs/${o.name}/run.json`, JSON.stringify({ name: o.name, url: o.url, site: `${o.org}/${o.site}`, status: 'running', step: 'crawl', startedAt: new Date().toISOString(), log: ['queued'] }));
+    await env.ONBOARD.create({ id: `${o.name}-${Date.now()}`, params: o });
+    return json({ name: o.name, site: `${o.org}/${o.site}` }, 202);
+  }
+  if (!RUN_NAME.test(name ?? '')) return json({ error: 'Not found' }, 404);
+  const key = (k) => `runs/${name}/${k}`;
+  if (!sub && request.method === 'GET') {
+    const run = await readJson(env.RUNS, key('run.json'));
+    return run ? json({ ...run, running: run.status === 'running' }) : json({ error: 'No such run' }, 404);
+  }
+  if (sub === 'proposal' && request.method === 'GET') {
+    const p = await readJson(env.RUNS, key('proposal.json'));
+    return p ? json(p) : json({ error: 'No proposal yet' }, 404);
+  }
+  if (sub === 'decisions' && request.method === 'PUT') {
+    const { id, decision } = await request.json();
+    const p = withDecision(await readJson(env.RUNS, key('proposal.json')), id, decision);
+    const errors = validateProposal(p);
+    if (errors.length) return json({ error: errors.join('; ') }, 400);
+    await env.RUNS.put(key('proposal.json'), JSON.stringify(p, null, 1));
+    return json({ ok: true });
+  }
+  if (sub === 'screenshots' && request.method === 'GET' && /^\d+\.png$/.test(file ?? '')) {
+    const o = await env.RUNS.get(key(`screenshots/${file}`));
+    return o ? new Response(o.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
+  }
+  if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
+  if (sub === 'pr') return json({ error: 'Code changes run on your computer for now: sc-onboard pr <run> (the GitHub App is next).' }, 501);
+  return json({ error: 'Not found' }, 404);
+}
+
+async function apply(request, env, name, token) {
+  const o = await request.json();
+  const proposal = await readJson(env.RUNS, `runs/${name}/proposal.json`);
+  if (!proposal) return json({ error: 'No proposal yet' }, 404);
+  if (o.assets === 'aem') return json({ error: 'AEM Assets needs an AEM token: use EW media here, or the local runner' }, 400);
+  const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew' });
+  const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
+  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: 'Channels for the front door are set when you apply.' });
+  const fetchFn = authed(token);
+  const { backups, conflicts } = await checkExisting(ops, fetchFn);
+  if (conflicts.length && !o.overwrite) return json({ error: `These models already exist with a different shape: ${conflicts.join(', ')}` }, 409);
+  if (Object.keys(backups).length) await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify(backups));
+  const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
+  const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
+  const results = await runApply(ops, fetchFn, { log: (l) => log.push(l), sourceBus });
+  const ok = results.length === ops.length && results.every((r) => r.ok);
+  // the front door: this site's app and its Edge Delivery pages on one domain, editable in SC Studio
+  const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
+  if (ok) await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
+  const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+  run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`) };
+  run.frontdoor = ok ? `https://${host}/` : null;
+  if (ok) run.status = 'applied';
+  await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
+  return json({ dryRun: false, ok, results, log, frontdoor: run.frontdoor });
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get('Origin');
+    const cors = origin && ORIGINS.test(origin) ? {
+      'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    } : {};
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const path = new URL(request.url).pathname;
+    let res;
+    try {
+      res = path.startsWith('/api/') ? await api(request, env, path.split('/').filter(Boolean)) : json({ error: 'Not found' }, 404);
+    } catch (e) {
+      res = json({ error: e.message }, e.status ?? 400);
+    }
+    const out = new Response(res.body, res);
+    Object.entries(cors).forEach(([k, v]) => out.headers.set(k, v));
+    return out;
+  },
+};

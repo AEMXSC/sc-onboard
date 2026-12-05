@@ -24,3 +24,11 @@ test('site: an existing site is never changed; a new one is created once', async
   await assert.rejects(createSite({ org: 'Acme', site: 'shop', codeRepo: 'acme/web' }, fresh), /lowercase/);
   await assert.rejects(createSite({ org: 'acme', site: 'shop', codeRepo: 'acme/web' }, async (u, i = {}) => new Response('', { status: i.method === 'PUT' ? 403 : 404 })), /org admin/);
 });
+
+test('site names come from the brand', async () => {
+  const { siteNameFor } = await import('../core/onboard.js');
+  assert.equal(siteNameFor('https://www.mazdausa.com/'), 'onboard-mazdausa');
+  assert.equal(siteNameFor('https://marketing-site.templates.contentful.com/'), 'onboard-contentful');
+  assert.equal(siteNameFor('https://main--wknd-adventures--aemxsc.aem.live/'), 'onboard-wknd-adventures');
+  assert.equal(siteNameFor('http://localhost:3200/'), 'onboard-local');
+});

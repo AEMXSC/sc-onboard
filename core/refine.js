@@ -38,6 +38,20 @@ export function summarize(p, { samples = 3, chars = 80 } = {}) {
   };
 }
 
+/** What the reviewer is told (the CLI and the API use the same words). */
+export const REVIEW_SYSTEM = `You review a content model that a crawler inferred from a web app, before it is
+created in Adobe Experience Workspace as structured content. Authors will edit these models.
+Return a patch matching the JSON schema. For each model worth changing:
+- rename it to what an author would call it: singular, lowercase, dashes (product, blog-post, hero)
+- give it and its fields human titles; rename fields to clear camelCase (headline, ctaLabel)
+- fix a field's kind only when the samples clearly show it (a price is number, a long paragraph long-text)
+- set decision: "skip" for anything that isn't authored content (cookie banners, legal boilerplate
+  repeated everywhere, live data such as stock, hours or prices from a store system, navigation),
+  "singleton" for one-off sections, "model" for collections
+- give a one-sentence reason an author understands
+Leave out models and fields that are fine. Never invent fields or values. Keep the names of
+models marked namedBy "stardust": a person confirmed them.`;
+
 /** The JSON Schema the reviewer must answer with. */
 export const PATCH_SCHEMA = {
   type: 'object',

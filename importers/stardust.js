@@ -64,7 +64,4 @@ export async function readStardust(dir) {
   return { components, annotations };
 }
 
-/** The author field a part fills, if Stardust names one. */
-export function propertyFor(components, component, part) {
-  return components.get(component)?.properties.find((p) => p.part === part) ?? null;
-}
+export { propertyFor } from './stardust-names.js';
