@@ -1,25 +1,15 @@
+import { scField, scRecord } from '@/lib/sc';
 import type { Hero as HeroContent } from '@/lib/types';
 
-const HERO: HeroContent = {
-  eyebrow: 'Spring on the land',
-  headline: 'Built for the work you actually do',
-  subhead: 'Fencing, feed, tools and garden gear that hold up season after season. Picked by people who use it.',
-  image: 'https://picsum.photos/seed/ridgeline-hero/1600/700',
-  imageAlt: 'A red barn at the edge of a green pasture at sunrise',
-  ctaLabel: 'Shop spring essentials',
-  ctaUrl: 'https://ridgeline.example/shop/spring',
-};
-
-export default function Hero({ content }: { content?: HeroContent | null }) {
-  const hero = content ?? HERO;
+export default function Hero({ content: hero }: { content: HeroContent }) {
   return (
-    <section className="hero">
-      <img className="hero-image" src={hero.image} alt={hero.imageAlt} />
+    <section className="hero" {...scRecord(hero.path)}>
+      <img className="hero-image" src={hero.image} alt={hero.imageAlt} {...scField('image', 'media', 'Image')} />
       <div className="hero-copy">
-        <p className="eyebrow">{hero.eyebrow}</p>
-        <h1>{hero.headline}</h1>
-        <p className="subhead">{hero.subhead}</p>
-        <a className="button" href={hero.ctaUrl}>{hero.ctaLabel}</a>
+        <p className="eyebrow" {...scField('eyebrow', 'text', 'Eyebrow')}>{hero.eyebrow}</p>
+        <h1 {...scField('headline', 'text', 'Headline')}>{hero.headline}</h1>
+        <p className="subhead" {...scField('subhead', 'richtext', 'Subhead')}>{hero.subhead}</p>
+        <a className="button" href={hero.ctaUrl} {...scField('ctaLabel', 'text', 'Button label')}>{hero.ctaLabel}</a>
       </div>
     </section>
   );
