@@ -1,7 +1,9 @@
 # Tasks for a coding agent
 
 Each file here is one GitHub issue: paste it as the issue body and assign it to Copilot. They are
-independent; do them one per pull request, in this order if you do several: 02, 03, 04, 05.
+independent; do them one per pull request. 02 and 04 can run side by side; do 03 after 04 (both
+change the crawl and the importer); 05 any time (it shares `hosted/worker.js` and `onboard/onboard.js`
+with 02 and 03, so expect to rebase).
 
 Every task:
 
