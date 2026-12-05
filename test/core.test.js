@@ -430,3 +430,14 @@ test('cleanHtml: formatting kept, classes and wrappers gone, plain text when not
   const { meaningful } = await import('../importers/infer.js');
   for (const c of ['normal-case', 'group', 'tabular-nums']) assert.equal(meaningful(c), false, c);
 });
+
+test('a label written twice is kept once; button labels and headings are not choice lists', async () => {
+  const { cleanHtml } = await import('../core/values.js');
+  assert.equal(cleanHtml('<span class="sr-only">Start a project</span><span aria-hidden="true">Start a project</span>'), 'Start a project');
+  assert.equal(cleanHtml('Hello hello'), 'Hello hello');
+  const { inferKind } = await import('../importers/infer.js');
+  const obs = (tag, vals) => vals.map((value) => ({ source: 'text', value, el: { tag } }));
+  assert.equal(inferKind(obs('span', ['New', 'Sale', 'New', 'Best seller']), 4), 'enum');
+  assert.equal(inferKind(obs('span', ['Talk to us', 'Talk to us', 'Talk to us']), 3), 'text');
+  assert.equal(inferKind(obs('h3', ['Launch', 'Scale', 'Partner', 'Launch']), 4), 'text');
+});

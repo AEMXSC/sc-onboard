@@ -97,5 +97,8 @@ export function cleanHtml(html) {
     .replace(/<(p|li|h[1-6]|blockquote)>\s*<\/\1>/g, '')
     .trim();
   if (/<[a-z]/i.test(out)) return out;
-  return out.replace(/&(#39|[a-z]+);/gi, (m, e) => ENTITIES[e.toLowerCase()] ?? m).trim();
+  const text = out.replace(/&(#39|[a-z]+);/gi, (m, e) => ENTITIES[e.toLowerCase()] ?? m).trim();
+  // a label written twice (a screen-reader copy and an animated copy): once
+  const twice = /^(.{3,}?)\s?\1$/.exec(text);
+  return twice ? twice[1] : text;
 }

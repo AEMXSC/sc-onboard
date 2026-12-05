@@ -19,9 +19,11 @@ export function inferKind(observations, unitCount) {
   const values = observations.map((o) => String(o.value));
   if (values.length && values.every((v) => MONEY.test(v))) return 'number';
   const distinct = new Set(values);
-  const short = values.every((v) => v.length <= 20 && !/[.!?]$/.test(v));
+  const short = values.every((v) => v.length <= 20 && !/[.!?]$/.test(v) && v.trim().split(/\s+/).length <= 2);
+  // a tag, not a title or a call to action: headings, links and buttons hold words people edit freely
+  const tag = observations.every((o) => !/^(h[1-6]|a|button)$/i.test(String(o.el?.tag ?? '')) && o.role !== 'label' && o.role !== 'alt');
   // a short label from a small set, repeated or sometimes absent, across several records: an enum
-  if (unitCount >= 3 && short && distinct.size <= 4 && (distinct.size < values.length || values.length < unitCount)) return 'enum';
+  if (unitCount >= 3 && short && tag && distinct.size >= 2 && distinct.size <= 4 && (distinct.size < values.length || values.length < unitCount)) return 'enum';
   if (values.some((v) => v.length > 100 || (v.match(/[.!?](\s|$)/g)?.length ?? 0) > 1)) return 'long-text';
   return 'text';
 }
