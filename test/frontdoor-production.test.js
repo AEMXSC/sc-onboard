@@ -1,0 +1,200 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import worker, { cacheable, robotsHeader, withBudget } from '../frontdoor/worker.js';
+import { frontdoorErrors, recordFrontdoorError } from '../hosted/frontdoor-errors.js';
+
+const APP = 'https://app.example';
+const HOST = 'onboard-x.aemxsc.com';
+const PAGE = '<html><head></head><body><h1 class="t">Start building</h1></body></html>';
+
+// HTMLRewriter isn't in Node: this one calls each handler once with a stand-in element, and appends what they append
+class FakeRewriter {
+  static fail = new Set(); // selectors whose element throws on any change
+  constructor() { this.handlers = []; }
+  on(selector, h) { this.handlers.push([selector, h]); return this; }
+  transform(res) {
+    const added = [];
+    const body = (async () => {
+      let text = await res.text();
+      for (const [selector, h] of this.handlers) {
+        const boom = () => { if (FakeRewriter.fail.has(selector)) throw new Error(`cannot rewrite ${selector}`); };
+        h.element?.({
+          getAttribute: () => null,
+          setAttribute: boom,
+          removeAttribute: boom,
+          setInnerContent: (v) => { boom(); text = text.replace('Start building', v); },
+          append: (html) => { boom(); added.push(html); },
+        });
+      }
+      return text + added.join('');
+    })();
+    return new Response(new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode(await body)); c.close(); } }), res);
+  }
+}
+
+const saved = { fetch: globalThis.fetch, HTMLRewriter: globalThis.HTMLRewriter, caches: globalThis.caches };
+afterEach(() => {
+  Object.assign(globalThis, saved);
+  FakeRewriter.fail.clear();
+});
+
+/** The front door's world: KV config, the app, EW's records (with delays), the runner, the cache. */
+function world({ config = {}, app, recordDelay = {}, values = { title: 'Start shipping' } } = {}) {
+  const calls = [];
+  const store = new Map();
+  const cfg = {
+    origin: APP,
+    site: 'aemxsc/onboard-x',
+    routes: { '/': [{ selector: 'h1.t', dom: 'h1.t', path: '/r/hero', field: 'title', aue: 'text', label: 'Title', sample: 'Start building' }] },
+    ...config,
+  };
+  globalThis.HTMLRewriter = FakeRewriter;
+  globalThis.caches = { default: { match: async (k) => store.get(k)?.clone(), put: async (k, r) => { store.set(k, r); } } };
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url.startsWith('https://da-sc.')) {
+      const path = url.replace(/^.*onboard-x/, '');
+      if (recordDelay[path]) await new Promise((r) => { setTimeout(r, recordDelay[path]); });
+      return Response.json({ data: values });
+    }
+    if (url.startsWith('https://runner.test/')) return new Response(null, { status: 202 });
+    return app ? app(url, init) : new Response(PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  };
+  const waits = [];
+  const env = { KV: { get: async (k) => (k === `frontdoor:${HOST}` ? cfg : null) }, RUNNER_URL: 'https://runner.test' };
+  const ctx = { waitUntil: (p) => { waits.push(p); } };
+  const go = async (path = '/', init = {}) => {
+    const res = await worker.fetch(new Request(`https://${HOST}${path}`, init), env, ctx);
+    await Promise.all(waits);
+    return res;
+  };
+  return { go, calls, env, store, appCalls: () => calls.filter((c) => c.url.startsWith(APP)) };
+}
+
+test('withBudget: what misses the time is left out and counted late; a failure is not late', async () => {
+  const slow = new Promise((r) => { setTimeout(() => r('slow'), 200); });
+  const { values, late } = await withBudget([Promise.resolve('fast'), slow, Promise.reject(new Error('x'))], 30);
+  assert.deepEqual(values, ['fast', undefined, undefined]);
+  assert.equal(late, 1);
+});
+
+test('cacheable: anonymous page GETs only', () => {
+  const r = (path, init = {}) => new Request(`https://${HOST}${path}`, init);
+  assert.ok(cacheable(r('/')));
+  assert.ok(!cacheable(r('/', { headers: { Cookie: 'sid=1' } })));
+  assert.ok(!cacheable(r('/', { headers: { Authorization: 'Bearer x' } })));
+  assert.ok(!cacheable(r('/', { method: 'POST', body: 'a=1' })));
+  assert.ok(!cacheable(r('/?tier=preview')));
+  assert.ok(!cacheable(r('/', { headers: { RSC: '1' } })), 'a React Server Components request is not the page');
+});
+
+test('robotsHeader: noindex unless the site is marked indexable', () => {
+  assert.equal(robotsHeader({}), 'noindex, nofollow');
+  assert.equal(robotsHeader({ indexable: 'true' }), 'noindex, nofollow');
+  assert.equal(robotsHeader({ indexable: true }), null);
+});
+
+test('fail open: a rewrite that throws serves the app\'s page byte for byte, with the reason, and reports it', async () => {
+  const w = world();
+  FakeRewriter.fail.add('h1.t');
+  const res = await w.go('/');
+  assert.equal(await res.text(), PAGE);
+  assert.match(res.headers.get('X-SC-Frontdoor-Error'), /cannot rewrite h1\.t/);
+  const sent = w.calls.find((c) => c.url === 'https://runner.test/api/frontdoor-errors');
+  assert.ok(sent, 'reported to the runner');
+  assert.deepEqual(Object.keys(JSON.parse(sent.init.body)), ['host', 'path', 'reason', 'at']);
+  assert.equal(JSON.parse(sent.init.body).host, HOST);
+});
+
+test('fail open: a failure while marking (the body handler) also serves the page as it came', async () => {
+  const w = world();
+  FakeRewriter.fail.add('body');
+  const res = await w.go('/');
+  assert.equal(await res.text(), PAGE);
+  assert.ok(res.headers.get('X-SC-Frontdoor-Error'));
+});
+
+test('healthy page: the record\'s value at the edge, the marks, and no error', async () => {
+  const w = world();
+  const res = await w.go('/', { headers: { Cookie: 'sid=1' } });
+  const html = await res.text();
+  assert.match(html, /<h1 class="t">Start shipping<\/h1>/);
+  assert.match(html, /id="sc-frontdoor"/);
+  assert.equal(res.headers.get('X-SC-Frontdoor-Error'), null);
+  assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 1 bindings; 1 records (live)');
+});
+
+test('records that miss the budget are left out and counted in the header', async () => {
+  const w = world({ recordDelay: { '/r/hero': 150 } });
+  w.env.RECORDS_BUDGET_MS = '20';
+  const res = await w.go('/', { headers: { Cookie: 'sid=1' } });
+  assert.match(await res.text(), /Start building/, 'the app\'s own text');
+  assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 1 bindings; 0 records (live); 1 records late');
+});
+
+test('the app\'s HTML is cached for anonymous GETs, never with a cookie or for preview', async () => {
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private, no-store' } }) });
+  await w.go('/');
+  const again = await w.go('/');
+  assert.equal(w.appCalls().length, 1, 'the second request came from the cache');
+  assert.match(again.headers.get('X-SC-Frontdoor'), /; cached$/);
+  assert.match(await again.text(), /Start shipping/, 'cached HTML is still rewritten');
+  assert.equal(w.store.get(`https://${HOST}/`).headers.get('Cache-Control'), 'public, max-age=60');
+  await w.go('/', { headers: { Cookie: 'sid=1' } });
+  await w.go('/?tier=preview');
+  assert.equal(w.appCalls().length, 3);
+  assert.equal(w.store.size, 1);
+});
+
+test('a page that sets a cookie is not cached', async () => {
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Set-Cookie': 'sid=2' } }) });
+  await w.go('/');
+  assert.equal(w.store.size, 0);
+});
+
+test('X-Robots-Tag: noindex by default; none for an indexable site', async () => {
+  assert.equal((await world().go('/')).headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal((await world({ config: { indexable: true } }).go('/')).headers.get('X-Robots-Tag'), null);
+});
+
+test('logged-in pages and forms: cookies, POST bodies and redirects', async () => {
+  const w = world({
+    app: async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === '/login') return new Response(null, { status: 302, headers: { Location: `${APP}/account`, 'Set-Cookie': 'sid=abc; Path=/; HttpOnly' } });
+      if (path === '/sso') return new Response(null, { status: 302, headers: { Location: 'https://login.example/authorize?next=/' } });
+      if (path === '/form') return new Response(`got ${await new Response(init.body).text()}`, { headers: { 'Content-Type': 'text/plain' } });
+      return new Response(PAGE, { headers: { 'Content-Type': 'text/html' } });
+    },
+  });
+  const login = await w.go('/login', { method: 'POST', body: 'user=a&pass=b', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  assert.equal(login.status, 302);
+  assert.equal(login.headers.get('Location'), `https://${HOST}/account`, 'a redirect to the app comes back to the front door');
+  assert.equal(login.headers.get('Set-Cookie'), 'sid=abc; Path=/; HttpOnly');
+  const sso = await w.go('/sso');
+  assert.equal(sso.headers.get('Location'), 'https://login.example/authorize?next=/', 'a third-party login is left alone');
+  const form = await w.go('/form', { method: 'POST', body: 'q=1' });
+  assert.equal(await form.text(), 'got q=1');
+  await w.go('/', { headers: { Cookie: 'sid=abc' } });
+  assert.equal(new Headers(w.appCalls().at(-1).init.headers).get('Cookie'), 'sid=abc');
+});
+
+test('frontdoor-errors: only for front door hosts, one write per 10 s, the last 50 kept', async () => {
+  const kv = new Map([[`frontdoor:${HOST}`, '{}']]);
+  const env = { KV: { get: async (k, type) => { const v = kv.get(k); return v == null ? null : type === 'json' ? JSON.parse(v) : v; }, put: async (k, v) => { kv.set(k, v); } } };
+  const post = (body, now) => recordFrontdoorError(new Request('https://runner.test/api/frontdoor-errors', { method: 'POST', body: JSON.stringify(body) }), env, now);
+  const t0 = Date.parse('2026-12-05T12:00:00Z');
+  assert.equal((await post({ host: 'evil.example', path: '/', reason: 'x' }, t0)).status, 403);
+  assert.equal((await post({ host: HOST, path: '/', reason: 'boom', at: 'x' }, t0)).status, 202);
+  assert.equal((await post({ host: HOST, path: '/', reason: 'again' }, t0 + 5000)).status, 429);
+  assert.equal((await post({ host: HOST, path: '/b', reason: 'later' }, t0 + 11_000)).status, 202);
+  assert.equal(JSON.parse(kv.get(`frontdoor-errors:${HOST}`)).length, 2);
+  for (let i = 0; i < 60; i += 1) await post({ host: HOST, path: `/${i}`, reason: 'r' }, t0 + 20_000 + i * 10_000);
+  const kept = JSON.parse(kv.get(`frontdoor-errors:${HOST}`));
+  assert.equal(kept.length, 50);
+  assert.equal(kept.at(-1).path, '/59');
+  const summary = await frontdoorErrors(env, HOST, t0 + 2 * 24 * 60 * 60 * 1000);
+  assert.equal(summary.day, 0, 'older than a day');
+  assert.equal((await frontdoorErrors(env, HOST, t0 + 700_000)).day, 50);
+});
