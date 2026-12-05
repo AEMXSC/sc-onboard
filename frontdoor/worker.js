@@ -54,6 +54,13 @@ async function records(site, paths, tier) {
  * (or already the record's value), so a moved layout never gets the wrong content. A hidden node
  * is added after marking so SC Studio's bridge rescans the page.
  */
+const plainText = (v) => String(v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+/** Is a record's value still what the crawl saw (its sample: the start of the text, plain)? */
+export const unedited = (value, sample) => {
+  const s = plainText(sample ?? '');
+  return s.length > 0 && plainText(value).startsWith(s);
+};
+
 const MARK_PATH = '/.sc-frontdoor/mark.js';
 // String.raw: the script's regular expressions keep their backslashes
 const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const v=JSON.parse(d.textContent);const site=d.dataset.site;
@@ -62,18 +69,27 @@ const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
 const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
 const found=()=>{const out=[];if(!want.size)return out;for(const el of document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,div,button,blockquote,figcaption,td')){
 if(el.childElementCount>8)continue;const t=n(el.textContent);const b=want.get(t);if(!b||[...el.children].some((c)=>n(c.textContent)===t))continue;out.push([el,b]);}return out;};
-const mark=()=>{let changed=keepSite();const pairs=[...v.filter((b)=>b.dom).map((b)=>[document.querySelector(b.dom),b]),...found()];
+const shows=(el,b)=>{const t=n(el.textContent),s=n(b.sample).slice(0,30),val=b.value==null?null:String(b.value);
+return b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));};
+const byText=(lost)=>{const out=[];const need=lost.filter((b)=>b.aue!=='media'&&n(b.sample).length>=12);if(!need.length)return out;
+const pool=[...document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,blockquote,figcaption,td,dd,dt,label')].filter((e)=>e.childElementCount<=3).map((e)=>[e,n(e.textContent)]);
+const used=new Set();for(const b of need){const s=n(b.sample).slice(0,30);
+const hit=pool.find(([e,t])=>!used.has(e)&&t.startsWith(s)&&![...e.children].some((c)=>n(c.textContent).startsWith(s)));if(hit){used.add(hit[0]);out.push([hit[0],b]);}}return out;};
+const mark=()=>{let changed=keepSite();const pairs=[],lost=[];
+for(const b of v.filter((x)=>x.dom)){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
+pairs.push(...byText(lost),...found());
 for(const [el,b] of pairs){if(!el)continue;
-const t=n(el.textContent),s=n(b.sample).slice(0,30),val=b.value==null?null:String(b.value);
-const ok=b.text||b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));if(!ok)continue;
+const t=n(el.textContent),val=b.value==null?null:String(b.value);
 const root=el.parentElement;if(!root)continue;const has=root.getAttribute('data-content-path');if(has&&has!==b.path)continue;
 if(!has){root.setAttribute('data-content-path',b.path);changed=true;}
 if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('data-aue-prop',b.field);el.setAttribute('data-aue-type',b.aue);el.setAttribute('data-aue-label',b.label||b.field);changed=true;}
 if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
-else if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val)){if(el.innerHTML!==val)el.innerHTML=val;}else if(el.textContent!==val)el.textContent=val;}}
+else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val))el.innerHTML=val;else el.textContent=val;}}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>o.disconnect(),15000);})();`;
+// the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
+const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
 
 /** Absolute links to either origin point back at the front door. */
 function keepLinksHere(rewriter, origins, here) {
@@ -168,6 +184,8 @@ export default {
       rewriter = rewriter.on(b.selector, {
         element(el) {
           if (value == null || !b.aue || typeof value === 'object') return; // enums, prices, links keep the app's formatting
+          // unchanged since the crawl: leave the app's own markup (its classes, its children) as it is
+          if (b.aue !== 'media' && unedited(value, b.sample)) return;
           if (b.aue === 'media') { el.setAttribute('src', String(value)); el.removeAttribute('srcset'); }
           else if (b.aue === 'richtext' || /<[a-z][^>]*>/i.test(String(value))) el.setInnerContent(String(value), { html: true });
           else el.setInnerContent(String(value));
@@ -179,7 +197,7 @@ export default {
     rewriter = rewriter.on('body', {
       element(body) {
         // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
-        body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_PATH}"></script>`, { html: true });
+        body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
       },
     });
     res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})`);

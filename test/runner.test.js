@@ -97,3 +97,11 @@ test('runOptions: an address without a dot is a typo, with a guess', async () =>
   assert.doesNotThrow(() => runOptions({ url: 'http://localhost:3200/' }));
   assert.doesNotThrow(() => runOptions({ url: 'https://www.mux.com/' }));
 });
+
+test('front door: a value still as the crawl saw it is left in the app\'s own markup', async () => {
+  const { unedited } = await import('../frontdoor/worker.js');
+  assert.ok(unedited('<p>Start building today</p>', 'Start building'));
+  assert.ok(unedited('Start   building', 'start building'));
+  assert.ok(!unedited('Start shipping', 'Start building'));
+  assert.ok(!unedited('Anything', ''));
+});
