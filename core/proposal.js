@@ -25,6 +25,10 @@ const PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
 const DECISIONS = ['model', 'singleton', 'skip'];
 const AUE = ['text', 'richtext', 'media', null];
 const SECRET = /(token|secret|password|authorization|api[-_]?key)/i;
+// always a credential, whatever it holds
+const SECRET_ALWAYS = /(secret|password|authorization|api[-_]?key|access[-_]?token|auth[-_]?token|refresh[-_]?token|bearer)/i;
+// a value shaped like a key or token: long, no spaces (a word on a page is not)
+const KEY_LIKE = /^[A-Za-z0-9._~+/=-]{20,}$/;
 
 /** An empty proposal for an app. */
 export function emptyProposal({ url, name, org, site, root }) {
@@ -56,13 +60,20 @@ function hasPointer(data, pointer) {
   return true;
 }
 
-/** Keys anywhere in an object that look like credentials. */
+/**
+ * Keys anywhere in an object that look like credentials. In a model's schema and field sources (the
+ * shape, no values) and in records' data (the page's content), a key merely named like "token" (a
+ * code sample's highlighting, a design token) counts only when its value looks like a key; credential
+ * names (password, secret, apiKey, access_token…) count everywhere, and so does any token elsewhere.
+ */
 function secretKeys(value, path = '') {
   if (!value || typeof value !== 'object') return [];
-  return Object.entries(value).flatMap(([k, v]) => [
-    ...(SECRET.test(k) ? [`${path}${k}`] : []),
-    ...secretKeys(v, `${path}${k}.`),
-  ]);
+  const content = /^models\.\d+\.(schema|fieldSources)\.|^records\.\d+\.data\./.test(path);
+  return Object.entries(value).flatMap(([k, v]) => {
+    const named = SECRET.test(k);
+    const hit = SECRET_ALWAYS.test(k) || (named && (!content || (typeof v === 'string' && KEY_LIKE.test(v))));
+    return [...(hit ? [`${path}${k}`] : []), ...secretKeys(v, `${path}${k}.`)];
+  });
 }
 
 /** Every problem with a proposal, as readable strings (empty when it is valid). */

@@ -379,3 +379,25 @@ test('retrying: tries again on "not there yet", not on a real refusal', async ()
   assert.equal((await g('u')).status, 403);
   assert.equal(calls, 1);
 });
+
+test('credentials: a code sample\'s "token" fields are content; real credentials are still refused', () => {
+  const base = () => {
+    const p = emptyProposal({ org: 'o', site: 's', root: '/r', name: 'n', url: 'https://x.com/' });
+    p.models.push({ name: 'code', kind: 'collection', folder: 'codes', schema: { type: 'object', properties: { token: { type: 'string' } } } });
+    p.records.push({ path: '/r/codes/a', model: 'code', title: 'a', data: { token: 'const' } });
+    return p;
+  };
+  assert.doesNotMatch(validateProposal(base()).join(' '), /credentials/);
+  const keyed = base();
+  keyed.records[0].data.token = 'abcdEFGH1234ijklMNOP5678'; // key-shaped (long, no spaces); not any real provider's format
+  assert.match(validateProposal(keyed).join(' '), /credentials must never be in a proposal: records\.0\.data\.token/);
+  const named = base();
+  named.records[0].data.apiKey = 'x';
+  assert.match(validateProposal(named).join(' '), /records\.0\.data\.apiKey/);
+});
+
+test('field names skip syntax highlighters\' classes', async () => {
+  const { meaningful } = await import('../importers/infer.js');
+  for (const c of ['token', 'keyword', 'hljs-string', 'language-js']) assert.equal(meaningful(c), false, c);
+  for (const c of ['product-card', 'price-tag', 'hero']) assert.equal(meaningful(c), true, c);
+});

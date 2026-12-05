@@ -47,7 +47,9 @@ const MACHINE = /^(Mui|css-|jss\d|sc-|emotion-|chakra-|ant-|ui-|svelte-|astro-|v
 const UTILITY = /^-?(m[trblxy]?|p[trblxy]?|w|h|min|max|text|bg|flex|grid|gap|items|justify|self|content|place|rounded|border|font|leading|tracking|col|row|space|shadow|block|inline|hidden|absolute|relative|fixed|sticky|top|left|right|bottom|inset|z|overflow|opacity|transition|duration|ease|cursor|object|aspect|sm|md|lg|xl|2xl|container|mx|my|px|py|order|basis|grow|shrink|truncate|underline|uppercase|lowercase|capitalize|italic|antialiased|sr)(-|$)/;
 
 /** A class a person chose to describe content (not a framework, hash or utility class). */
-export const meaningful = (c) => Boolean(c) && !MACHINE.test(c) && !UTILITY.test(c);
+// syntax highlighters' classes on code samples (Prism's <span class="token keyword">, highlight.js, Shiki): not content names
+const HIGHLIGHT = /^(token|hljs|shiki|prism|keyword|punctuation|operator|class-name|attr-name|attr-value|builtin)(-|$)|^(language|lang)-/;
+export const meaningful = (c) => Boolean(c) && !MACHINE.test(c) && !UTILITY.test(c) && !HIGHLIGHT.test(c);
 
 /** The meaningful classes of a signature ("li.product-card.is-active" → ["product-card"]). */
 export function classesOf(signature) {
