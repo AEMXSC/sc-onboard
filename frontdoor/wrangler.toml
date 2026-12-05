@@ -1,0 +1,7 @@
+# SC Onboard front door. `sc-onboard frontdoor <run>` writes config.json, then:
+#   npx wrangler dev        try it locally (http://localhost:8787)
+#   npx wrangler deploy     put it on your Cloudflare account (wrangler login first)
+name = "sc-onboard-frontdoor"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true

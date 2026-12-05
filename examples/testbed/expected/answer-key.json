@@ -1,0 +1,129 @@
+{
+  "$comment": "Ground truth for scoring an SC Onboard run on this app. Written before any run; the agent must never read this folder. Field names are the app's, but scoring matches by VALUE, so a proposal may name fields differently. A type given as a list accepts any of them. 'bind' lists the fields visible on each route (route ':slug' is the record's _slug); hidden fields such as alt text and link targets are edited in the panel and not scored as bindings.",
+  "models": [
+    {
+      "id": "hero",
+      "kind": "singleton",
+      "fields": {
+        "eyebrow": "text",
+        "headline": "text",
+        "subhead": ["long-text", "text"],
+        "image": "image",
+        "imageAlt": "text",
+        "ctaLabel": "text",
+        "ctaUrl": "url"
+      },
+      "bind": { "/": ["eyebrow", "headline", "subhead", "image", "ctaLabel"] },
+      "records": [
+        {
+          "eyebrow": "Spring on the land",
+          "headline": "Built for the work you actually do",
+          "subhead": "Fencing, feed, tools and garden gear that hold up season after season. Picked by people who use it.",
+          "image": "https://picsum.photos/seed/ridgeline-hero/1600/700",
+          "imageAlt": "A red barn at the edge of a green pasture at sunrise",
+          "ctaLabel": "Shop spring essentials",
+          "ctaUrl": "https://ridgeline.example/shop/spring"
+        }
+      ]
+    },
+    {
+      "id": "promo",
+      "kind": ["singleton", "collection"],
+      "fields": {
+        "message": "text",
+        "severity": "enum",
+        "linkLabel": "text",
+        "linkUrl": "url"
+      },
+      "bind": { "/": ["message", "linkLabel"], "/blog": ["message", "linkLabel"] },
+      "records": [
+        {
+          "message": "Free delivery on orders over $75 through May 31.",
+          "severity": "info",
+          "linkLabel": "See details",
+          "linkUrl": "https://ridgeline.example/delivery"
+        }
+      ]
+    },
+    {
+      "id": "faq",
+      "kind": "singleton",
+      "fields": {
+        "title": "text",
+        "items": "list",
+        "items[].question": "text",
+        "items[].answer": ["long-text", "text"]
+      },
+      "bind": { "/": ["title", "items[].question", "items[].answer"] },
+      "records": [
+        {
+          "title": "Questions we hear a lot",
+          "items": [
+            { "question": "Do you deliver to rural routes?", "answer": "Yes. We deliver to every rural route and PO box in the lower 48, usually within five business days." },
+            { "question": "Can I return something I already used?", "answer": "If it failed doing the job it was sold for, bring it back within a year and we will replace it." },
+            { "question": "Do you price match?", "answer": "We match any local farm store on the same item. Show us the price at checkout." }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product",
+      "kind": "collection",
+      "fields": {
+        "name": "text",
+        "price": ["number", "text"],
+        "image": "image",
+        "badge": "enum",
+        "url": "url"
+      },
+      "bind": { "/": ["name", "price", "image", "badge"] },
+      "records": [
+        { "_slug": "cedar-raised-bed", "name": "Cedar Raised Garden Bed", "price": 149.99, "image": "https://picsum.photos/seed/ridgeline-bed/640/480", "badge": "bestseller", "url": "https://ridgeline.example/shop/cedar-raised-bed" },
+        { "_slug": "steel-tool-chest", "name": "Steel Rolling Tool Chest", "price": 329, "image": "https://picsum.photos/seed/ridgeline-chest/640/480", "badge": "new", "url": "https://ridgeline.example/shop/steel-tool-chest" },
+        { "_slug": "poultry-feeder", "name": "Galvanized Poultry Feeder", "price": 39.5, "image": "https://picsum.photos/seed/ridgeline-feeder/640/480", "url": "https://ridgeline.example/shop/poultry-feeder" },
+        { "_slug": "work-boots", "name": "Waterproof Ranch Work Boots", "price": 119, "image": "https://picsum.photos/seed/ridgeline-boots/640/480", "badge": "sale", "url": "https://ridgeline.example/shop/work-boots" },
+        { "_slug": "fence-post-driver", "name": "Heavy-Duty Fence Post Driver", "price": 64.99, "image": "https://picsum.photos/seed/ridgeline-driver/640/480", "url": "https://ridgeline.example/shop/fence-post-driver" },
+        { "_slug": "led-barn-light", "name": "Dusk-to-Dawn LED Barn Light", "price": 89, "image": "https://picsum.photos/seed/ridgeline-light/640/480", "badge": "new", "url": "https://ridgeline.example/shop/led-barn-light" }
+      ]
+    },
+    {
+      "id": "author",
+      "kind": "collection",
+      "fields": {
+        "name": "text",
+        "bio": ["long-text", "text"],
+        "avatar": "image"
+      },
+      "bind": { "/blog/:post": ["name", "bio", "avatar"] },
+      "records": [
+        { "_slug": "maya-okafor", "_posts": ["raised-beds-first-season", "backyard-flock-basics"], "name": "Maya Okafor", "bio": "Maya runs a two-acre market garden outside Boise and writes about growing more with less.", "avatar": "https://picsum.photos/seed/ridgeline-maya/160/160" },
+        { "_slug": "dale-brennan", "_posts": ["fence-repair-checklist"], "name": "Dale Brennan", "bio": "Dale has fixed fences, tractors and barn doors for thirty years. He likes tools that last.", "avatar": "https://picsum.photos/seed/ridgeline-dale/160/160" }
+      ]
+    },
+    {
+      "id": "post",
+      "kind": "collection",
+      "fields": {
+        "title": "text",
+        "date": "date",
+        "leadImage": "image",
+        "excerpt": ["long-text", "text"],
+        "body": "rich-text",
+        "author": "reference"
+      },
+      "references": { "author": "author" },
+      "bind": { "/blog": ["title", "date", "leadImage", "excerpt"], "/blog/:slug": ["title", "date", "leadImage", "body"] },
+      "records": [
+        { "_slug": "raised-beds-first-season", "title": "Your First Season with Raised Beds", "date": "2026-03-14", "leadImage": "https://picsum.photos/seed/ridgeline-post1/1200/600", "excerpt": "Soil mix, spacing and what to plant first, from someone who got it wrong twice.", "body": "<p>Raised beds warm up faster in spring, drain better and keep your back happier. Start with a <strong>60/40 mix</strong> of topsoil and compost.</p><p>Plant greens first. They forgive mistakes, and you will make some.</p>", "author": "maya-okafor" },
+        { "_slug": "fence-repair-checklist", "title": "The Spring Fence Repair Checklist", "date": "2026-04-02", "leadImage": "https://picsum.photos/seed/ridgeline-post2/1200/600", "excerpt": "Walk the line before the herd does. Eight things to check after a hard winter.", "body": "<p>Frost heave loosens posts every winter. Walk the whole line and push on every post: <em>if it moves, reset it</em>.</p><p>Check tension on high-tensile wire last, after the posts are solid.</p>", "author": "dale-brennan" },
+        { "_slug": "backyard-flock-basics", "title": "Backyard Flock Basics", "date": "2026-05-20", "leadImage": "https://picsum.photos/seed/ridgeline-post3/1200/600", "excerpt": "Coop size, feed and the one mistake every new keeper makes with water.", "body": "<p>Give each bird at least <strong>four square feet</strong> inside the coop. Crowded hens peck.</p><p>Water freezes before feed does. Plan for it before the first cold snap.</p>", "author": "maya-okafor" }
+      ]
+    }
+  ],
+  "skip": [
+    { "id": "store-hours", "text": "Open today", "reason": "Live data from the store system (/api/hours), not content." }
+  ],
+  "either": [
+    { "id": "site-nav", "text": ["Field notes", "Ridgeline Supply Co. · 410 Granary Road"], "reason": "Header and footer: a settings record or left in code. The human decides; not scored." }
+  ]
+}

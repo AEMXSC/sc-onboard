@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { aemAdminUrl, assetFileName, checkExisting, imageValues, modelFromHtml, modelToHtml, planApply, runApply } from '../core/apply.js';
+import { approved, emptyProposal, slugify, validateProposal, withDecision } from '../core/proposal.js';
+import { aueType, kindOf, leafKinds, objectSchema, propertyFor } from '../core/schema-map.js';
+import { norm, score } from '../core/score.js';
+
+const TESTBED = new URL('../examples/testbed/', import.meta.url);
+const key = JSON.parse(await readFile(new URL('expected/answer-key.json', TESTBED), 'utf8'));
+
+const KIND = { text: 'text', 'long-text': 'long-text', 'rich-text': 'rich-text', image: 'image', url: 'url', enum: 'enum', number: 'number', date: 'date', reference: 'reference', list: 'list' };
+
+/** A perfect proposal built from the key, with every field renamed (scoring must not care). */
+function proposalFromKey({ rename = (f) => `x${f}` } = {}) {
+  const p = emptyProposal({ url: 'http://localhost:3200/', name: 'testbed', org: 'aemxsc', site: 'sc-onboard-testbed', root: '/ridgeline' });
+  for (const m of key.models) {
+    const top = Object.entries(m.fields).filter(([f]) => !f.includes('[]'));
+    const fields = Object.fromEntries(top.map(([f, t]) => {
+      const kind = KIND[[t].flat()[0]];
+      const spec = { kind };
+      if (kind === 'enum') spec.values = ['info', 'warning', 'new', 'sale', 'bestseller'];
+      if (kind === 'reference') spec.schemas = [m.references[f]];
+      if (kind === 'list') {
+        spec.fields = Object.fromEntries(Object.entries(m.fields).filter(([g]) => g.startsWith(`${f}[].`))
+          .map(([g, gt]) => [rename(g.split('[].')[1]), { kind: KIND[[gt].flat()[0]] }]));
+      }
+      return [rename(f), spec];
+    }));
+    p.models.push({ name: m.id, title: m.id, kind: [m.kind].flat()[0], folder: m.id, schema: objectSchema(fields), fieldSources: {} });
+    m.records.forEach((r, i) => {
+      const data = Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('_')).map(([k, v]) => [rename(k),
+        Array.isArray(v) ? v.map((item) => Object.fromEntries(Object.entries(item).map(([ik, iv]) => [rename(ik), iv])))
+          : m.references?.[k] ? `/ridgeline/${m.references[k]}/${v}` : v])); // a reference holds the record's path
+      const path = `/ridgeline/${m.id}/${r._slug ?? `item-${i}`}`;
+      p.records.push({ path, model: m.id, title: path, data });
+      for (const [route, fs] of Object.entries(m.bind)) {
+        const routes = route.includes(':post') ? (r._posts ?? []).map((s) => route.replace(':post', s)) : [route.replace(':slug', r._slug ?? '')];
+        for (const rt of routes) {
+          for (const f of fs) {
+            if (f.includes('[]')) {
+              const [list, leaf] = f.split('[].');
+              r[list].forEach((_, j) => p.bindings.push({ route: rt, selector: 'x', path, field: `${rename(list)}/${j}/${rename(leaf)}`, aue: 'text', sample: '' }));
+            } else if (r[f] !== undefined) p.bindings.push({ route: rt, selector: 'x', path, field: rename(f), aue: 'text', sample: '' });
+          }
+        }
+      }
+    });
+    p.decisions.push({ id: m.id, decision: [m.kind].flat()[0] === 'singleton' ? 'singleton' : 'model', model: m.id, reason: 'test', confidence: 1 });
+  }
+  return p;
+}
+
+test('schema-map: every kind round-trips through propertyFor and kindOf', () => {
+  for (const kind of ['text', 'long-text', 'rich-text', 'image', 'url', 'number', 'boolean', 'date']) {
+    assert.equal(kindOf(propertyFor(kind)), kind);
+  }
+  assert.equal(kindOf(propertyFor('enum', { values: ['a'] })), 'enum');
+  assert.equal(kindOf(propertyFor('reference', { schemas: ['author'] })), 'reference');
+  assert.equal(kindOf(propertyFor('list', { fields: { q: { kind: 'text' } } })), 'list');
+  assert.throws(() => propertyFor('enum', {}), /needs values/);
+  assert.throws(() => propertyFor('blob'), /unknown field kind/);
+  // the conventions SC Editor reads
+  assert.deepEqual(propertyFor('image'), { type: 'string', 'x-semantic-type': 'asset', 'x-asset': { types: ['image'] } });
+  assert.deepEqual(propertyFor('reference', { schemas: ['author'] })['x-reference'], { schemas: ['author'] });
+});
+
+test('schema-map: leafKinds lists nested list fields; aueType maps to the bridge', () => {
+  const s = objectSchema({ title: { kind: 'text', required: true }, items: { kind: 'list', fields: { q: { kind: 'text' }, a: { kind: 'long-text' } } } });
+  assert.deepEqual(s.required, ['title']);
+  assert.deepEqual(leafKinds(s), [['title', 'text'], ['items', 'list'], ['items[].q', 'text'], ['items[].a', 'long-text']]);
+  assert.equal(aueType('rich-text'), 'richtext');
+  assert.equal(aueType('image'), 'media');
+  assert.equal(aueType('enum'), null);
+});
+
+test('proposal: a perfect proposal is valid; broken ones say why', () => {
+  const p = proposalFromKey();
+  assert.deepEqual(validateProposal(p), []);
+  const bad = structuredClone(p);
+  bad.records[0].model = 'nope';
+  bad.bindings[0].field = 'missing';
+  bad.site.root = 'ridgeline';
+  bad.sources.push({ kind: 'contentful', token: 'abc' });
+  const errors = validateProposal(bad).join('\n');
+  assert.match(errors, /unknown model "nope"/);
+  assert.match(errors, /site\.root/);
+  assert.match(errors, /credentials must never be in a proposal: sources\.0\.token/);
+});
+
+test('proposal: a singleton with several records is refused', () => {
+  const p = proposalFromKey();
+  p.models.find((m) => m.name === 'product').kind = 'singleton';
+  assert.match(validateProposal(p).join('\n'), /singleton but has 6 records/);
+});
+
+test('proposal: skipping a candidate drops its model, records and bindings', () => {
+  const p = withDecision(proposalFromKey(), 'promo', 'skip');
+  const a = approved(p);
+  assert.equal(a.models.some((m) => m.name === 'promo'), false);
+  assert.equal(a.records.some((r) => r.model === 'promo'), false);
+  assert.equal(a.bindings.some((b) => b.path.includes('/promo/')), false);
+  assert.equal(approved(withDecision(proposalFromKey(), 'hero', 'singleton')).models.find((m) => m.name === 'hero').kind, 'singleton');
+});
+
+test('slugify', () => {
+  assert.equal(slugify('Blog Post!'), 'blog-post');
+  assert.equal(slugify('Café  Crème'), 'cafe-creme');
+  assert.equal(slugify(''), 'item');
+});
+
+test('score: norm folds formats the page shows into the stored value', () => {
+  assert.equal(norm('$149.99'), norm(149.99));
+  assert.equal(norm('$329.00'), norm(329));
+  assert.equal(norm('March 14, 2026'), norm('2026-03-14'));
+  assert.equal(norm('Best seller'), norm('bestseller'));
+  assert.equal(norm('//picsum.photos/a/1'), norm('https://picsum.photos/a/1'));
+  assert.equal(norm('<p>Hi <strong>there</strong></p>'), norm('Hi there'));
+});
+
+test('score: a perfect proposal scores 100% even with every field renamed', () => {
+  const { summary, misses } = score(proposalFromKey(), key);
+  assert.deepEqual(misses, []);
+  for (const [k, v] of Object.entries(summary)) assert.equal(v.pct, 100, `${k}: ${JSON.stringify(v)}`);
+});
+
+test('score: what is wrong loses points where it should', () => {
+  const p = proposalFromKey();
+  // a wrong type, a missing field, a missing model, modeled store hours
+  p.models.find((m) => m.name === 'post').schema.properties.xbody = propertyFor('text');
+  p.records.filter((r) => r.model === 'product').forEach((r) => { delete r.data.xbadge; });
+  p.bindings = p.bindings.filter((b) => !b.path.includes('/hero/'));
+  p.records = p.records.filter((r) => r.model !== 'faq');
+  p.bindings = p.bindings.filter((b) => !b.path.includes('/faq/'));
+  p.models.push({ name: 'hours', title: 'Hours', kind: 'singleton', folder: 'hours', schema: objectSchema({ t: { kind: 'text' } }) });
+  p.records.push({ path: '/ridgeline/hours/today', model: 'hours', title: 'x', data: { t: 'Open today 7am–9pm' } });
+  const r = score(p, key);
+  const misses = r.misses.join('\n');
+  assert.match(misses, /post\.body: is text, expected rich-text/);
+  assert.match(misses, /product\.badge: not found/);
+  assert.match(misses, /faq: no model holds its content/);
+  assert.match(misses, /store-hours: modeled, but must be skipped/);
+  assert.ok(r.summary.models.pct < 100 && r.summary.fields.pct < 100 && r.summary.types.pct < 100);
+  assert.ok(r.summary.bindings.pct < 100);
+  assert.equal(r.summary.skips.pct, 0);
+});
+
+test('answer key: every expected value really is in the test app', async () => {
+  const files = [];
+  for (const dir of ['components', 'data']) {
+    const folder = fileURLToPath(new URL(`${dir}/`, TESTBED));
+    for (const f of await readdir(folder)) files.push(await readFile(join(folder, f), 'utf8'));
+  }
+  const source = files.join('\n');
+  for (const m of key.models) {
+    for (const r of m.records) {
+      for (const [k, v] of Object.entries(r)) {
+        if (k.startsWith('_')) continue;
+        const values = Array.isArray(v) ? v.flatMap((x) => Object.values(x)) : [v];
+        for (const value of values) assert.ok(source.includes(String(value)), `${m.id}.${k}: "${value}" isn't in the app`);
+      }
+    }
+  }
+});
+
+test('apply: plan, existing-content check and run', async () => {
+  const p = proposalFromKey();
+  const ops = planApply(p, { buildIndex: true, assets: 'keep' });
+  assert.equal(ops.filter((o) => o.op === 'model').length, key.models.length);
+  assert.equal(ops.filter((o) => o.op === 'record').length, p.records.length);
+  assert.equal(ops.filter((o) => o.op === 'publish').length, p.records.length);
+  assert.deepEqual(ops.filter((o) => o.op === 'index').map((o) => o.url), [
+    'https://sc-api.adobeaem.workers.dev/preview/aemxsc/sc-onboard-testbed/query.json',
+    'https://sc-api.adobeaem.workers.dev/live/aemxsc/sc-onboard-testbed/query.json',
+  ]);
+  assert.equal(ops[0].url, 'https://admin.da.live/source/aemxsc/sc-onboard-testbed/.da/forms/schemas/hero.html');
+  assert.equal(planApply(p, { assets: 'keep' }).some((o) => o.op === 'index'), false, 'the index is only built when asked');
+  assert.deepEqual(modelFromHtml(modelToHtml({ a: '<b>&' })), { a: '<b>&' });
+
+  const heroModel = ops[0];
+  const fake = async (url, init = {}) => {
+    if (!init.method) {
+      if (url === heroModel.url) return new Response(modelToHtml({ title: 'other' }), { status: 200 });
+      return new Response('', { status: 404 });
+    }
+    return new Response('', { status: url.includes('/work-boots') ? 500 : 201 });
+  };
+  const { backups, conflicts } = await checkExisting(ops, fake);
+  assert.deepEqual(conflicts, ['model hero']);
+  assert.ok(backups[heroModel.url]);
+  const lines = [];
+  const results = await runApply(ops, fake, { log: (l) => lines.push(l) });
+  assert.equal(results.at(-1).ok, false, 'stops at the first failure');
+  assert.match(results.at(-1).label, /work-boots/);
+  assert.throws(() => planApply({ ...p, version: 2 }), /isn't valid/);
+});
+
+test('apply: images are copied into each record media folder and the record points at the copy', async () => {
+  const p = proposalFromKey();
+  const ops = planApply(p, { publish: false });
+  const assets = ops.filter((o) => o.op === 'asset');
+  const images = p.records.reduce((n, r) => n + imageValues(p.models.find((m) => m.name === r.model), r.data).length, 0);
+  assert.equal(assets.length, images);
+  const bed = assets.find((o) => o.from.includes('ridgeline-bed'));
+  assert.equal(bed.url, 'https://admin.da.live/source/aemxsc/sc-onboard-testbed/ridgeline/product/.cedar-raised-bed/seed-ridgeline-bed-640-480.jpg');
+  assert.equal(assetFileName('https://x.test/a/Photo.PNG?w=1'), 'photo.png');
+  assert.ok(ops.indexOf(bed) < ops.findIndex((o) => o.label === 'record /ridgeline/product/cedar-raised-bed'), 'images go before their record');
+  assert.throws(() => planApply(p, { assets: 'aem' }), /needs an author repository/);
+
+  const written = new Map();
+  const ew = async (url, init) => {
+    if (init.method === 'PUT') written.set(url, JSON.parse(init.body));
+    if (init.body instanceof FormData && !url.endsWith('.html')) return Response.json({ source: { contentUrl: `https://content.da.live${new URL(url).pathname}` } }, { status: 201 });
+    return new Response('', { status: 201 });
+  };
+  const download = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  const results = await runApply(ops, ew, { download });
+  assert.ok(results.every((r) => r.ok));
+  const doc = written.get('https://sc-api.adobeaem.workers.dev/source/aemxsc/sc-onboard-testbed/ridgeline/product/cedar-raised-bed.json');
+  assert.match(doc.data.ximage, /^https:\/\/content\.da\.live\/source\/aemxsc\/sc-onboard-testbed\/ridgeline\/product\/\.cedar-raised-bed\//);
+  assert.equal(doc.data.xname, 'Cedar Raised Garden Bed', 'other fields untouched');
+});
+
+test('refine: a patch renames models and fields everywhere, and unsafe changes are ignored', async () => {
+  const { applyPatch, summarize } = await import('../core/refine.js');
+  const p = proposalFromKey();
+  const s = summarize(p);
+  assert.equal(s.models.length, key.models.length);
+  assert.ok(s.models.find((m) => m.name === 'product').fields.find((f) => f.name === 'xname').samples.length <= 3);
+  const { proposal, applied, ignored } = applyPatch(p, {
+    models: [
+      { name: 'author', rename: 'writer', title: 'Writer' },
+      { name: 'product', fields: [{ name: 'xname', rename: 'productName' }, { name: 'xprice', kind: 'date' }, { name: 'ximage', kind: 'text' }] },
+      { name: 'post', decision: 'singleton' },
+      { name: 'nope', rename: 'x' },
+    ],
+  });
+  assert.deepEqual(validateProposal(proposal), []);
+  assert.ok(applied.includes('model author → writer'));
+  assert.ok(proposal.records.some((r) => r.path === '/ridgeline/writers/maya-okafor'));
+  assert.ok(proposal.records.filter((r) => r.model === 'post').every((r) => r.data.xauthor.startsWith('/ridgeline/writers/')), 'references follow the rename');
+  assert.deepEqual(proposal.models.find((m) => m.name === 'post').schema.properties.xauthor['x-reference'].schemas, ['writer']);
+  assert.ok(proposal.bindings.some((b) => b.path.startsWith('/ridgeline/writers/')));
+  assert.ok(proposal.records.filter((r) => r.model === 'product').every((r) => 'productName' in r.data && !('xname' in r.data)));
+  assert.ok(proposal.bindings.some((b) => b.field === 'productName'));
+  assert.match(ignored.join('\n'), /xprice: can't become date/);
+  assert.match(ignored.join('\n'), /ximage: can't become text/);
+  assert.match(ignored.join('\n'), /post: can't be a singleton with 3 records/);
+  assert.match(ignored.join('\n'), /model nope: not in the proposal/);
+  assert.equal(score(proposal, key).summary.fields.pct, 100, 'renames never cost score');
+});
+
+test('apply: AEM Assets: folders, direct binary upload, publish, and the record holds the publish URL', async () => {
+  const p = proposalFromKey();
+  p.records = p.records.filter((r) => r.path === '/ridgeline/product/cedar-raised-bed');
+  p.bindings = p.bindings.filter((b) => b.path === '/ridgeline/product/cedar-raised-bed');
+  p.models = p.models.filter((m) => m.name === 'product');
+  p.decisions = p.decisions.filter((d) => d.model === 'product');
+  const ops = planApply(p, { publish: false, assets: 'aem', aemRepo: 'author-p1-e2.adobeaemcloud.com' });
+  const asset = ops.find((o) => o.op === 'aem-asset');
+  assert.equal(asset.folder, '/content/dam/aemxsc/sc-onboard-testbed/ridgeline/product');
+  const calls = [];
+  const aemFetch = async (url, init = {}) => {
+    calls.push(`${init.method} ${url.replace('https://author-p1-e2.adobeaemcloud.com', '')}`);
+    if (url.endsWith('.initiateUpload.json')) return Response.json({ completeURI: '/content/dam/x.completeUpload.json', files: [{ fileName: asset.file, uploadToken: 't', uploadURIs: ['https://blob.test/1', 'https://blob.test/2'], minPartSize: 2 }] });
+    if (url.includes('/api/assets/aemxsc') && !url.endsWith('/product')) return new Response('', { status: 409 });
+    return new Response('', { status: 201 });
+  };
+  const puts = [];
+  const written = new Map();
+  const ew = async (url, init) => { if (init.method === 'PUT') written.set(url, JSON.parse(init.body)); return new Response('', { status: 201 }); };
+  const download = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  const results = await runApply(ops, ew, { download, aemFetch, putFetch: async (u, i) => { puts.push([u, i.body.byteLength]); return new Response('', { status: 201 }); } });
+  assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+  assert.deepEqual(calls.filter((c) => c.startsWith('POST /api/assets')).length, 4, 'one folder per level (aemxsc, sc-onboard-testbed, ridgeline, product), existing ones fine');
+  assert.ok(calls.includes(`POST /content/dam/aemxsc/sc-onboard-testbed/ridgeline/product.initiateUpload.json`));
+  assert.ok(calls.includes('POST /content/dam/x.completeUpload.json'));
+  assert.ok(calls.includes('POST /bin/replicate.json'));
+  assert.deepEqual(puts, [['https://blob.test/1', 2], ['https://blob.test/2', 1]], 'the binary goes in parts to the pre-signed URLs');
+  const doc = written.get('https://sc-api.adobeaem.workers.dev/source/aemxsc/sc-onboard-testbed/ridgeline/product/cedar-raised-bed.json');
+  assert.equal(doc.data.ximage, `https://publish-p1-e2.adobeaemcloud.com${asset.folder}/${asset.file}`);
+  assert.throws(() => planApply(p, { assets: 'aem', aemRepo: 'delivery-p1-e2.adobeaemcloud.com' }), /needs an author repository/);
+});
+
+test('apply: a copied image is published and the record holds its public media URL (Helix 5 and 6)', async () => {
+  assert.equal(aemAdminUrl('live', { org: 'o', site: 's', path: '/a.jpg' }, false), 'https://admin.hlx.page/live/o/s/main/a.jpg');
+  assert.equal(aemAdminUrl('live', { org: 'o', site: 's', path: '/a.jpg' }, true), 'https://api.aem.live/o/sites/s/live/a.jpg');
+  const p = proposalFromKey();
+  p.records = p.records.filter((r) => r.path === '/ridgeline/product/cedar-raised-bed');
+  p.bindings = p.bindings.filter((b) => b.path === '/ridgeline/product/cedar-raised-bed');
+  p.models = p.models.filter((m) => m.name === 'product');
+  p.decisions = p.decisions.filter((d) => d.model === 'product');
+  for (const sourceBus of [false, true]) {
+    const ops = planApply(p);
+    const calls = []; const written = new Map();
+    const ew = async (url, init) => {
+      calls.push(`${init.method} ${url}`);
+      if (init.method === 'PUT') written.set(url, JSON.parse(init.body));
+      if (url.includes('/source/') && init.body instanceof FormData) return Response.json({ source: { contentUrl: 'https://content.da.live/private' } }, { status: 201 });
+      return new Response('', { status: url.includes('admin.hlx.page') || url.includes('api.aem.live') ? 200 : 201 });
+    };
+    const download = async (url, init = {}) => (init.method === 'HEAD'
+      ? new Response(null, { status: 301, headers: { location: '/ridgeline/product/.cedar-raised-bed/media_abc.jpg' } })
+      : new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/jpeg' } }));
+    const results = await runApply(ops, ew, { download, sourceBus });
+    assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+    const pubs = calls.filter((c) => /admin\.hlx\.page|api\.aem\.live/.test(c));
+    assert.equal(pubs.length, 2, 'preview and live for the image');
+    assert.ok(pubs.every((c) => c.includes(sourceBus ? 'https://api.aem.live/aemxsc/sites/sc-onboard-testbed/' : 'https://admin.hlx.page/')));
+    const doc = written.get('https://sc-api.adobeaem.workers.dev/source/aemxsc/sc-onboard-testbed/ridgeline/product/cedar-raised-bed.json');
+    assert.equal(doc.data.ximage, 'https://main--sc-onboard-testbed--aemxsc.aem.live/ridgeline/product/.cedar-raised-bed/media_abc.jpg');
+  }
+});

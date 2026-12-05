@@ -1,0 +1,101 @@
+# SC Onboard
+
+**Keep your app. Get Experience Workspace.**
+
+Point SC Onboard at a running app (Next.js, React, Astro, anything with a URL) and, if it has
+one, its CMS. It proposes the content models, records and bindings; Claude reviews them; a
+person decides. Then it writes them to Adobe Experience Workspace (EW) and changes the app so
+it reads that content on the server, where search engines and AI crawlers can read it, and
+authors edit the app in place with [SC Studio](https://github.com/AEMXSC/sc-studio).
+
+Experience Modernization Agent turns a site into Edge Delivery pages. SC Onboard is its
+counterpart for apps a customer won't replatform: the app stays where it is; its content
+moves to EW.
+
+## What it does
+
+1. **Reads the app.** A headless browser visits its pages and records every piece of content, where it sits, which items repeat (cards become collections), and the JSON the app fetches in the browser.
+2. **Reads the CMS, if there is one.** Contentful, Contentstack or Sanity: their own content model wins. With no CMS connected, content JSON the app already fetches is used, with no credentials.
+3. **Proposes.** Models (EW structured content schemas), records (today's content), bindings (which element shows which field), and a decision for each candidate: model, singleton or skip. Live data (store hours, stock), cookie banners and site chrome are set aside, with the reason.
+4. **Claude reviews it.** Names, kinds and what to skip. About 3¢ and 10 seconds a run (`claude -p`, your own Claude Code sign-in; no API key).
+5. **A person decides** on the Onboard screen: each candidate with a crop of where it is on the page, its fields and sample values, and Model · Singleton · Skip.
+6. **Applies.** Models and records are written, previewed and published. Images go to EW media (default) or **AEM Assets** (direct binary upload and publish; `AEM_TOKEN`). Anything already there is backed up first.
+7. **Changes the app** (with repo access). **Prepare code changes** clones the repo (this machine's `gh` sign-in; no token pasted anywhere), branches, adds a small data layer (`templates/sc.ts`) and has Claude Code rewire the components to read records on the server with SC Studio's markup; it builds, starts and `verify`s the changed app (parity, records marked, AI readability after). **Open PR** is a separate step, after you've seen the diff.
+8. **Or, with no repo: the front door.** `frontdoor/` is a Cloudflare Worker in front of the app, wherever it runs: it applies the bindings at the edge (record wrappers, `data-aue-*`, the `sc:site` tag and the bridge) and serves EW's published values in the HTML. The app is editable in SC Studio and readable by AI crawlers without a code change; Edge Delivery pages can share the domain.
+
+**Optional: Stardust names.** Run `/stardust:extract <url> --prep` and `/stardust:direct --prep` (adobe/skills v0.55+), pass the folder with `--stardust`: the crawl evaluates Stardust's confirmed components in the live page, and models and fields take the names a person confirmed there.
+
+## Results so far
+
+| App | How | Models · fields · types · bindings · skips | AI cost | Time |
+|---|---|---|---|---|
+| `examples/testbed` (hardcoded, AI-built style) | pages only, no review | 100% · 100% · 100% · 100% · 100% | $0 | 10s |
+| `examples/testbed` (mock Contentful, products rendered in the browser) | pages + Contentful + review | 100% · 100% · 100% · 100% · 100% | $0.024 | 17s |
+| Contentful's own marketing template (`marketing-site.templates.contentful.com`), blind | pages only + review | no answer key: 15 candidates, named by the review | $0.030 | ~40s |
+
+Read the testbed numbers with care: the importers were built against that app. The Contentful
+template run is the honest one, and it found real gaps (div-only layouts, CSS-in-JS class
+names) that are now handled. A blind run against an app with its own answer key is next.
+
+**AI readability**, the share of the content in the HTML before any script runs (what GPTBot,
+ClaudeBot and most SEO tools see): testbed in browser-rendered mode 91% (the product grid is
+invisible to crawlers, as on sites that render their CMS content client-side); Contentful's
+template 96%. After onboarding, the app reads records on the server, so `verify` reports the
+"after".
+
+## Quick start
+
+```bash
+npm install
+npx github:adobe-rnd/da-auth-helper token          # once: your EW sign-in, saved to ~/.aem/da-token.json
+
+# the test app (another terminal): CONTENT_SOURCE=local | cms | cms-client
+cd examples/testbed && npm install && npm run build && npm start
+
+node runner/cli.mjs run http://localhost:3200/ --site <org>/<site> --root ridgeline
+node runner/cli.mjs serve                          # http://localhost:4300/onboard/ : review, report, apply
+node runner/cli.mjs apply <run>                    # dry run; --write to write
+node runner/cli.mjs pr <run> --repo <owner/repo | folder> [--app-dir sub/folder]   # prepare the app's changes
+node runner/cli.mjs pr <run> --open                # commit, push, open the PR
+node runner/cli.mjs frontdoor <run>                # then in frontdoor/: npx wrangler dev | deploy
+node runner/cli.mjs verify <run> --url <changed app>
+node runner/cli.mjs score <run> --key examples/testbed/expected/answer-key.json
+```
+
+Git Bash: write `--root ridgeline` without a slash (Bash rewrites `/ridgeline` into a Windows path).
+
+Content sources: `--contentful-space <id>` (`CONTENTFUL_TOKEN`), `--contentstack-env <env>`
+(`CONTENTSTACK_API_KEY`, `CONTENTSTACK_TOKEN`), `--sanity-project <id>` (`SANITY_TOKEN` only
+for a private dataset). Tokens are read from the environment, used in memory and never written.
+
+From Claude Code, the [onboard-app skill](skills/onboard-app/SKILL.md) runs the whole flow,
+PR included.
+
+## How it's built
+
+| Folder | What |
+|---|---|
+| `core/` | Isomorphic ES modules, shared by the CLI, the runner and the screen: the proposal format and its checks, field kinds → EW schemas, merging a CMS import with the crawl, apply, AI readability, scoring |
+| `importers/` | Each source → the same proposal: the page crawl (`dom.js`), Contentful, Contentstack, Sanity and any JSON API |
+| `runner/` | Node: the crawler (Playwright), the pipeline, Claude's review, apply, verify, the CLI and the local server for the screen |
+| `onboard/` | The Onboard screen, in Experience Workspace's look (Spectrum 2, as SC Studio) |
+| `templates/sc.ts` | The data layer the PR adds to an app |
+| `frontdoor/` | The front-door Worker: the app editable and AI-readable with no code change |
+| `examples/testbed/` | A test app with an answer key (`expected/`): hardcoded, mock-Contentful and browser-rendered modes |
+
+Every run writes `runs/<name>/`: the crawl, screenshots, `proposal.json` and `run.json` with
+timings, counts, AI readability and the AI cost (the cost of one onboarding).
+
+## Not yet
+
+- **Hosting readiness**: whether the app builds for Cloudflare, per customer.
+- **Front door and browser-rendered content**: content an app renders only in the browser isn't in the HTML the edge sees; the PR (server reads) covers it.
+- **Dynamic Media delivery URLs** for AEM Assets (today: the publish URL).
+- **Nested list fields** edit in SC Studio's panel, not in place.
+- **A hosted runner**, for people without Node and Claude Code.
+
+## Credits
+
+The visible-content walk follows paolomoz/stardust-lite's `content-dump`. Storage conventions,
+the bridge and the editing experience are AEMXSC/sc-studio's; the data layer comes from
+AEMXSC/wknd-next; the image save from AEMXSC/ew-image-studio.

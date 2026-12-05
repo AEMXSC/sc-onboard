@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC Onboard</title>
+  <!-- Spectrum 2 tokens and Adobe Clean, as Experience Workspace (da.live) and SC Studio use them -->
+  <link rel="stylesheet" href="https://da.live/nx2/styles/styles.css">
+  <link rel="stylesheet" href="onboard.css">
+  <script src="onboard.js" type="module"></script>
+</head>
+<body>
+  <main class="onboard">
+    <!-- runs, newest first, and "New onboarding" -->
+    <aside class="card rail" aria-label="Runs">
+      <div class="toolbar">
+        <h1 class="title">SC Onboard</h1>
+        <button type="button" class="icon" id="refresh" title="Refresh" aria-label="Refresh runs"><i class="i i-refresh" aria-hidden="true"></i></button>
+      </div>
+      <div class="rail-body">
+        <button type="button" class="primary wide" id="new">New onboarding</button>
+        <ul class="runs" id="runs"></ul>
+      </div>
+    </aside>
+
+    <section class="card main" aria-live="polite">
+      <!-- start a run -->
+      <div class="view" id="start-view">
+        <div class="toolbar"><h2 class="title">Bring an app into Experience Workspace</h2></div>
+        <form class="start" id="start">
+          <p class="lede">Point SC Onboard at a running app. It reads the app's pages (and its CMS, if you connect one), proposes the content models, records and bindings, and Claude reviews them. You decide what gets created.</p>
+          <label class="field">App URL
+            <input name="url" type="url" required placeholder="http://localhost:3000/" autocomplete="off">
+          </label>
+          <div class="row">
+            <label class="field">Experience Workspace site
+              <input name="site" required placeholder="org/site" pattern="[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*" autocomplete="off">
+            </label>
+            <label class="field"><span>Records folder <span class="hint">optional</span></span>
+              <input name="root" placeholder="from the app's name" pattern="/?[a-z0-9][a-z0-9-]*" autocomplete="off">
+            </label>
+            <label class="field narrow">Pages
+              <input name="pages" type="number" min="1" max="40" value="12">
+            </label>
+          </div>
+          <fieldset class="field">
+            <legend>Content source</legend>
+            <div class="segmented" role="group" aria-label="Content source" id="source">
+              <button type="button" class="segment is-selected" data-source="page" aria-pressed="true">The pages only</button>
+              <button type="button" class="segment" data-source="contentful" aria-pressed="false">+ Contentful</button>
+              <button type="button" class="segment" data-source="contentstack" aria-pressed="false">+ Contentstack</button>
+              <button type="button" class="segment" data-source="sanity" aria-pressed="false">+ Sanity</button>
+            </div>
+          </fieldset>
+          <p class="note" data-for="page">Content the app fetches in the browser from a CMS or API is read too, without any credentials.</p>
+          <div class="row" data-for="contentful" hidden>
+            <label class="field">Space ID <input name="space" autocomplete="off" data-required></label>
+            <label class="field narrow">Environment <input name="cfEnvironment" value="master" autocomplete="off"></label>
+            <label class="field">Delivery API token <input name="cfToken" type="password" autocomplete="off" data-required></label>
+          </div>
+          <div class="row" data-for="contentstack" hidden>
+            <label class="field">Stack API key <input name="apiKey" autocomplete="off" data-required></label>
+            <label class="field narrow">Environment <input name="csEnvironment" autocomplete="off" placeholder="production" data-required></label>
+            <label class="field">Delivery token <input name="csToken" type="password" autocomplete="off" data-required></label>
+          </div>
+          <div class="row" data-for="sanity" hidden>
+            <label class="field">Project ID <input name="projectId" autocomplete="off" data-required></label>
+            <label class="field narrow">Dataset <input name="dataset" value="production" autocomplete="off"></label>
+            <label class="field"><span>Read token <span class="hint">private datasets only</span></span><input name="sanityToken" type="password" autocomplete="off"></label>
+          </div>
+          <p class="note" data-for="contentful contentstack sanity" hidden>Keys and tokens are used on this computer, in memory, to read the content model and entries. They are never saved.</p>
+          <div class="row">
+            <label class="field"><span>App repository <span class="hint">for the PR: GitHub owner/repo or a local folder, with this computer's gh sign-in</span></span>
+              <input name="repo" placeholder="acme/storefront" autocomplete="off">
+            </label>
+            <label class="field narrow"><span>App folder <span class="hint">in the repo</span></span>
+              <input name="appDir" placeholder="." autocomplete="off">
+            </label>
+          </div>
+          <label class="field"><span>Stardust folder <span class="hint">optional: names from a Stardust run (/stardust:extract --prep, /stardust:direct --prep)</span></span>
+            <input name="stardust" placeholder="C:devmy-app-stardust" autocomplete="off">
+          </label>
+          <label class="check"><input type="checkbox" name="review" checked> Claude reviews the proposal: names, kinds and what to skip (about 3¢ a run)</label>
+          <div class="actions">
+            <button type="submit" class="primary">Start</button>
+            <span class="status" id="start-status" role="status"></span>
+          </div>
+        </form>
+      </div>
+
+      <!-- one run -->
+      <div class="view" id="run-view" hidden>
+        <div class="toolbar">
+          <h2 class="title" id="run-title"></h2>
+          <span class="badge" id="run-badge"></span>
+          <div class="panel-tabs" role="tablist" aria-label="Run">
+            <button type="button" class="panel-tab" role="tab" data-tab="candidates" aria-selected="true">Candidates</button>
+            <button type="button" class="panel-tab" role="tab" data-tab="report" aria-selected="false">Report</button>
+          </div>
+          <span class="spacer"></span>
+          <button type="button" class="ghost" id="prepare">Prepare code changes</button>
+          <a class="ghost" id="open-studio" target="_blank" rel="noopener"><i class="i i-openin" aria-hidden="true"></i>Open in SC Studio</a>
+          <button type="button" class="primary" id="apply-open"><i class="i i-send" aria-hidden="true"></i>Apply</button>
+        </div>
+        <div class="run-body">
+          <ol class="steps" id="steps" hidden></ol>
+          <p class="alert" id="run-error" role="alert" hidden></p>
+          <div class="tab" id="tab-candidates"></div>
+          <div class="tab" id="tab-report" hidden></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- apply: what will be written, then write -->
+  <dialog class="dialog" id="apply">
+    <form method="dialog" class="dialog-body">
+      <h2 class="title">Apply to Experience Workspace</h2>
+      <p class="note" id="apply-where"></p>
+      <fieldset class="field">
+        <legend>Images</legend>
+        <label class="check"><input type="radio" name="assets" value="ew" checked> Copy into Experience Workspace (each record's media folder)</label>
+        <label class="check"><input type="radio" name="assets" value="keep"> Keep the app's image URLs</label>
+        <label class="check"><input type="radio" name="assets" value="aem"> AEM Assets <span class="hint">published, needs AEM_TOKEN on the runner</span></label>
+        <label class="field"><span>AEM author <span class="hint">optional: else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="publish" checked> Preview and publish the records</label>
+      <label class="check"><input type="checkbox" name="buildIndex"> Build the site's query index (once per new site)</label>
+      <div class="plan" id="apply-plan"></div>
+      <div class="actions">
+        <button type="button" class="ghost" id="apply-check">Check what will be written</button>
+        <button type="button" class="primary" id="apply-write" disabled>Write</button>
+        <button type="submit" class="ghost" value="cancel">Close</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,145 @@
+/*
+ * The proposal: what one SC Onboard run found, and what a person approves before anything is
+ * written. Every importer produces this shape; the skill, the runner, the Onboard screen,
+ * apply and score all read it.
+ *
+ * {
+ *   version: 1,
+ *   app:   { url, name },                       name: the run's slug (lowercase, dashes)
+ *   site:  { org, site, root },                 root: the records folder, e.g. "/ridgeline"
+ *   sources: [{ kind: "dom"|"contentful"|"contentstack"|"sanity"|"json-api", label }],
+ *   models: [{ name, title, kind: "collection"|"singleton", folder, schema, fieldSources: { field: source } }],
+ *   records: [{ path, model, title, data }],    path: site-relative, no extension, under root/folder
+ *   bindings: [{ route, selector, path, field, aue, sample }],
+ *                                               field: a pointer into data ("title", "items/0/question");
+ *                                               aue: text|richtext|media, or null (edited in the panel)
+ *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot }],
+ * }
+ *
+ * No credentials ever go in a proposal: it is saved to Experience Workspace and shown to authors.
+ */
+import { leafKinds } from './schema-map.js';
+
+export const NAME = /^[a-z0-9][a-z0-9-]*$/;
+const PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
+const DECISIONS = ['model', 'singleton', 'skip'];
+const AUE = ['text', 'richtext', 'media', null];
+const SECRET = /(token|secret|password|authorization|api[-_]?key)/i;
+
+/** An empty proposal for an app. */
+export function emptyProposal({ url, name, org, site, root }) {
+  return {
+    version: 1,
+    app: { url, name },
+    site: { org, site, root },
+    sources: [],
+    models: [],
+    records: [],
+    bindings: [],
+    decisions: [],
+  };
+}
+
+/** A slug from any text: "Blog Post!" → "blog-post". */
+export function slugify(text, max = 60) {
+  return String(text ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '') || 'item';
+}
+
+/** Does a data object have a value at a pointer ("items/0/question")? */
+function hasPointer(data, pointer) {
+  let node = data;
+  for (const part of String(pointer).split('/')) {
+    if (node == null || typeof node !== 'object' || !(part in node)) return false;
+    node = node[part];
+  }
+  return true;
+}
+
+/** Keys anywhere in an object that look like credentials. */
+function secretKeys(value, path = '') {
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => [
+    ...(SECRET.test(k) ? [`${path}${k}`] : []),
+    ...secretKeys(v, `${path}${k}.`),
+  ]);
+}
+
+/** Every problem with a proposal, as readable strings (empty when it is valid). */
+export function validateProposal(p) {
+  const errors = [];
+  const err = (msg) => errors.push(msg);
+  if (p?.version !== 1) err('version must be 1');
+  if (!NAME.test(p?.app?.name ?? '')) err('app.name must be lowercase letters, digits and dashes');
+  if (!NAME.test(p?.site?.org ?? '') || !NAME.test(p?.site?.site ?? '')) err('site.org and site.site are required');
+  if (!PATH.test(p?.site?.root ?? '')) err('site.root must be a folder path like /my-app');
+  const root = p?.site?.root ?? '';
+
+  const models = new Map();
+  for (const m of p?.models ?? []) {
+    if (!NAME.test(m.name ?? '')) err(`model "${m.name}": name must be lowercase letters, digits and dashes`);
+    if (models.has(m.name)) err(`model "${m.name}" is listed twice`);
+    if (!['collection', 'singleton'].includes(m.kind)) err(`model "${m.name}": kind must be collection or singleton`);
+    if (m.schema?.type !== 'object' || !m.schema?.properties) err(`model "${m.name}": schema must be an object schema`);
+    try { leafKinds(m.schema); } catch (e) { err(`model "${m.name}": ${e.message}`); }
+    models.set(m.name, m);
+  }
+
+  const records = new Map();
+  for (const r of p?.records ?? []) {
+    if (!PATH.test(r.path ?? '') || !r.path.startsWith(`${root}/`)) err(`record "${r.path}": path must be under ${root}/`);
+    if (records.has(r.path)) err(`record "${r.path}" is listed twice`);
+    const m = models.get(r.model);
+    if (!m) err(`record "${r.path}": unknown model "${r.model}"`);
+    else {
+      const unknown = Object.keys(r.data ?? {}).filter((k) => !(k in m.schema.properties));
+      if (unknown.length) err(`record "${r.path}": fields not in model "${r.model}": ${unknown.join(', ')}`);
+    }
+    records.set(r.path, r);
+  }
+  for (const m of models.values()) {
+    const count = [...records.values()].filter((r) => r.model === m.name).length;
+    if (m.kind === 'singleton' && count > 1) err(`model "${m.name}" is a singleton but has ${count} records`);
+  }
+
+  for (const b of p?.bindings ?? []) {
+    const r = records.get(b.path);
+    if (!r) err(`binding on ${b.route} → "${b.path}": no such record`);
+    else if (!hasPointer(r.data, b.field)) err(`binding on ${b.route} → ${b.path} "${b.field}": the record has no such field`);
+    if (!AUE.includes(b.aue ?? null)) err(`binding on ${b.route} → ${b.path}: aue must be text, richtext, media or null`);
+    if (typeof b.route !== 'string' || !b.route.startsWith('/')) err(`binding → ${b.path}: route must start with /`);
+  }
+
+  for (const d of p?.decisions ?? []) {
+    if (!DECISIONS.includes(d.decision)) err(`decision "${d.id}": must be model, singleton or skip`);
+    if (d.decision !== 'skip' && d.model && !models.has(d.model)) err(`decision "${d.id}": unknown model "${d.model}"`);
+  }
+
+  const secrets = secretKeys(p);
+  if (secrets.length) err(`credentials must never be in a proposal: ${secrets.join(', ')}`);
+  return errors;
+}
+
+/** The proposal after a person flips a decision: a skipped candidate's model, records and bindings drop out. */
+export function withDecision(p, id, decision) {
+  if (!DECISIONS.includes(decision)) throw new Error(`decision must be ${DECISIONS.join(', ')}`);
+  const decisions = p.decisions.map((d) => (d.id === id ? { ...d, decision } : d));
+  return { ...p, decisions };
+}
+
+/** What apply writes: the proposal without skipped candidates' models, records and bindings. */
+export function approved(p) {
+  const skipped = new Set(p.decisions.filter((d) => d.decision === 'skip' && d.model).map((d) => d.model));
+  const models = p.models
+    .filter((m) => !skipped.has(m.name))
+    .map((m) => {
+      // the person's call wins: "singleton" is one record, "model" a collection
+      const d = p.decisions.find((x) => x.model === m.name);
+      if (d?.decision === 'singleton') return { ...m, kind: 'singleton' };
+      if (d?.decision === 'model') return { ...m, kind: 'collection' };
+      return m;
+    });
+  const records = p.records.filter((r) => !skipped.has(r.model));
+  const paths = new Set(records.map((r) => r.path));
+  return { ...p, models, records, bindings: p.bindings.filter((b) => paths.has(b.path)) };
+}

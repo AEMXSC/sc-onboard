@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mergeImports } from '../core/merge.js';
+import { validateProposal } from '../core/proposal.js';
+import { importContentful } from '../importers/contentful.js';
+import { importContentstack } from '../importers/contentstack.js';
+import { collect, importEndpoints, importObjects, importSanity } from '../importers/json-api.js';
+import { richTextToHtml } from '../importers/rich-text.js';
+
+const site = { org: 'acme', site: 'web', root: '/shop', name: 'shop', url: 'http://localhost:3000/' };
+
+test('json-api: groups typed objects (Sanity, GraphQL) and look-alike arrays; kinds from values', () => {
+  const json = {
+    result: [
+      { _type: 'product', _id: 'a', name: 'Boots', price: 119, image: 'https://cdn.sanity.io/images/x/y.jpg', launched: '2026-03-14', blurb: '<p>Dry <strong>feet</strong></p>' },
+      { _type: 'product', _id: 'b', name: 'Feeder', price: 39.5, image: 'https://cdn.sanity.io/images/x/z.jpg', launched: '2026-04-02', blurb: '<p>Galvanized</p>' },
+      { _type: 'sanity.imageAsset', url: 'x' },
+    ],
+    nav: [{ label: 'Shop', href: '/' }, { label: 'Blog', href: '/blog' }],
+  };
+  const groups = collect(json);
+  assert.deepEqual([...groups.keys()].sort(), ['nav', 'product', 'sanity-image-asset']);
+  const p = importObjects(new Map([['product', groups.get('product')]]), site, { kind: 'sanity', label: 'test' });
+  assert.deepEqual(validateProposal(p), []);
+  const props = p.models[0].schema.properties;
+  assert.equal(props.price.type, 'number');
+  assert.equal(props.image['x-semantic-type'], 'asset');
+  assert.equal(props.launched.format, 'date');
+  assert.equal(props.blurb['x-semantic-type'], 'rich-text');
+  assert.equal(props._id, undefined, 'system keys are not content');
+  assert.deepEqual(p.records.map((r) => r.path), ['/shop/products/boots', '/shop/products/feeder']);
+});
+
+test('json-api: only CMS endpoints the browser called are read; live data is not', () => {
+  const capture = {
+    endpoints: [
+      { url: 'http://x/api/cms/entries', cms: true, sample: JSON.stringify({ items: [{ sys: { contentType: { sys: { id: 'product' } } }, fields: { name: 'Boots' } }, { sys: { contentType: { sys: { id: 'product' } } }, fields: { name: 'Feeder' } }] }) },
+      { url: 'http://x/api/hours', cms: false, sample: JSON.stringify([{ day: 'Mon', open: '7am' }, { day: 'Tue', open: '7am' }]) },
+      { url: 'http://x/api/cut', cms: true, sample: '{"items":[{"_type":"product","name":"Boo' },
+    ],
+  };
+  const p = importEndpoints(capture, site);
+  assert.deepEqual(p.models.map((m) => m.name), ['product']);
+  assert.equal(p.records.length, 2);
+  assert.match(p.sources[0].label, /\/api\/cms\/entries/);
+});
+
+test('sanity: reads a public dataset without a token, and says so when it is private', async () => {
+  let asked;
+  const ok = async (url, init) => { asked = { url, init }; return Response.json({ result: [{ _type: 'blogPost', title: 'Hi', body: 'x' }, { _type: 'blogPost', title: 'Yo', body: 'y' }] }); };
+  const p = await importSanity({ projectId: 'abc123', fetchFn: ok }, site);
+  assert.match(asked.url, /^https:\/\/abc123\.apicdn\.sanity\.io\/v2024-01-01\/data\/query\/production\?query=/);
+  assert.equal(asked.init.headers, undefined, 'no token sent when none is given');
+  assert.equal(p.models[0].name, 'blog-post');
+  await assert.rejects(importSanity({ projectId: 'abc123', fetchFn: async () => new Response('', { status: 401 }) }, site), /private/);
+  await assert.rejects(importSanity({ projectId: 'Bad Id' }, site), /project id/);
+});
+
+test('contentful: types map to kinds; an owned child type is inlined; references become record paths', () => {
+  const link = (id) => ({ sys: { type: 'Link', linkType: 'Entry', id } });
+  const space = {
+    label: 'test space',
+    types: [
+      { sys: { id: 'faqItem' }, name: 'FAQ item', displayField: 'q', fields: [{ id: 'q', name: 'Q', type: 'Symbol' }, { id: 'a', name: 'A', type: 'Text' }] },
+      { sys: { id: 'faq' }, name: 'FAQ', displayField: 'title', fields: [{ id: 'title', name: 'Title', type: 'Symbol' }, { id: 'items', name: 'Items', type: 'Array', items: { type: 'Link', linkType: 'Entry', validations: [{ linkContentType: ['faqItem'] }] } }] },
+      { sys: { id: 'author' }, name: 'Author', displayField: 'name', fields: [{ id: 'name', name: 'Name', type: 'Symbol' }, { id: 'photo', name: 'Photo', type: 'Link', linkType: 'Asset' }] },
+      { sys: { id: 'blogPost' }, name: 'Blog post', displayField: 'title', fields: [
+        { id: 'title', name: 'Title', type: 'Symbol', required: true }, { id: 'slug', name: 'Slug', type: 'Symbol' },
+        { id: 'kind', name: 'Kind', type: 'Symbol', validations: [{ in: ['news', 'guide'] }] }, { id: 'body', name: 'Body', type: 'RichText' },
+        { id: 'author', name: 'Author', type: 'Link', linkType: 'Entry', validations: [{ linkContentType: ['author'] }] }, { id: 'geo', name: 'Geo', type: 'Location' },
+      ] },
+    ],
+    entries: [
+      { sys: { id: 'i1', contentType: { sys: { id: 'faqItem' } } }, fields: { q: 'Why?', a: 'Because.' } },
+      { sys: { id: 'f1', contentType: { sys: { id: 'faq' } } }, fields: { title: 'FAQ', items: [link('i1')] } },
+      { sys: { id: 'au', contentType: { sys: { id: 'author' } } }, fields: { name: 'Maya', photo: { sys: { id: 'img' } } } },
+      { sys: { id: 'au2', contentType: { sys: { id: 'author' } } }, fields: { name: 'Dale' } },
+      { sys: { id: 'p1', contentType: { sys: { id: 'blogPost' } } }, fields: { title: 'Hello', slug: 'hello-world', kind: 'news', body: { nodeType: 'document', content: [{ nodeType: 'paragraph', content: [{ nodeType: 'text', value: 'Hi ', marks: [] }, { nodeType: 'text', value: 'there', marks: [{ type: 'bold' }] }] }] }, author: link('au') } },
+      { sys: { id: 'p2', contentType: { sys: { id: 'blogPost' } } }, fields: { title: 'Two', kind: 'guide', author: link('au2') } },
+    ],
+    assets: new Map([['img', { fields: { file: { url: '//images.ctfassets.net/x/maya.jpg' } } }]]),
+  };
+  space.linked = new Map(space.entries.map((e) => [e.sys.id, e]));
+  const p = importContentful(space, site);
+  assert.deepEqual(validateProposal(p), []);
+  assert.deepEqual(p.models.map((m) => m.name), ['faq', 'author', 'blog-post']);
+  assert.deepEqual(p.records.find((r) => r.model === 'faq').data.items, [{ q: 'Why?', a: 'Because.' }]);
+  const post = p.records.find((r) => r.title === 'Hello');
+  assert.equal(post.path, '/shop/blog-posts/hello-world');
+  assert.equal(post.data.author, '/shop/authors/maya');
+  assert.equal(post.data.body, '<p>Hi <strong>there</strong></p>');
+  assert.equal(p.records.find((r) => r.title === 'Maya').data.photo, 'https://images.ctfassets.net/x/maya.jpg');
+  assert.deepEqual(p.models.find((m) => m.name === 'blog-post').schema.properties.kind.enum, ['news', 'guide']);
+  assert.match(p.decisions.find((d) => d.id === 'blog-post').reason, /Not imported, review: geo \(Location\)/);
+  assert.match(p.decisions.find((d) => d.id === 'faq-item').reason, /inlined/);
+});
+
+test('contentstack: field types, links, references, groups and select fields', () => {
+  const stack = {
+    label: 'test stack',
+    types: [
+      { uid: 'author', title: 'Author', schema: [{ uid: 'title', data_type: 'text', display_name: 'Name' }, { uid: 'photo', data_type: 'file', display_name: 'Photo' }] },
+      { uid: 'blog_post', title: 'Blog post', schema: [
+        { uid: 'title', data_type: 'text', display_name: 'Title' }, { uid: 'url', data_type: 'text' },
+        { uid: 'summary', data_type: 'text', field_metadata: { multiline: true } },
+        { uid: 'body', data_type: 'text', field_metadata: { allow_rich_text: true } },
+        { uid: 'category', data_type: 'text', enum: { choices: [{ value: 'news' }, { value: 'guide' }] } },
+        { uid: 'cta', data_type: 'link', display_name: 'CTA' },
+        { uid: 'author', data_type: 'reference', reference_to: ['author'] },
+        { uid: 'date', data_type: 'isodate' },
+        { uid: 'steps', data_type: 'group', multiple: true, schema: [{ uid: 'step', data_type: 'text' }] },
+      ] },
+    ],
+    entries: {
+      author: [{ uid: 'a1', title: 'Maya', photo: { url: 'https://images.contentstack.io/maya.jpg' } }, { uid: 'a2', title: 'Dale' }],
+      blog_post: [
+        { uid: 'b1', title: 'Hello', url: '/blog/hello', summary: 'Long', body: '<p>Hi</p>', category: 'news', cta: { title: 'Read', href: 'https://x.test/r' }, author: [{ uid: 'a1' }], date: '2026-03-14T00:00:00.000Z', steps: [{ step: 'One' }] },
+        { uid: 'b2', title: 'Two', url: '/blog/two', category: 'guide', author: [{ uid: 'a2' }] },
+      ],
+    },
+  };
+  const p = importContentstack(stack, site);
+  assert.deepEqual(validateProposal(p), []);
+  const props = p.models.find((m) => m.name === 'blog-post').schema.properties;
+  assert.equal(props.summary['x-semantic-type'], 'long-text');
+  assert.equal(props.body['x-semantic-type'], 'rich-text');
+  assert.deepEqual(props.category.enum, ['news', 'guide']);
+  assert.equal(props.url, undefined, 'the url field becomes the record name');
+  const hello = p.records.find((r) => r.title === 'Hello');
+  assert.equal(hello.path, '/shop/blog-posts/hello');
+  assert.equal(hello.data.cta, 'https://x.test/r');
+  assert.equal(hello.data.ctaLabel, 'Read');
+  assert.equal(hello.data.author, '/shop/authors/maya');
+  assert.equal(hello.data.date, '2026-03-14');
+  assert.deepEqual(hello.data.steps, [{ step: 'One' }]);
+  assert.equal(p.records.find((r) => r.title === 'Maya').data.photo, 'https://images.contentstack.io/maya.jpg');
+});
+
+test('merge: what the page shows but the API lacks is added as a field from the page', () => {
+  const api = importObjects(new Map([['product', [{ name: 'Boots', price: 119 }, { name: 'Feeder', price: 39.5 }]]]), site, { kind: 'json-api', label: 'api' });
+  const dom = structuredClone(api);
+  dom.sources = [{ kind: 'dom', label: 'crawl' }];
+  dom.models[0].name = 'card';
+  dom.models[0].schema.properties.badge = { type: 'string', enum: ['sale'] };
+  dom.records = dom.records.map((r, i) => ({ ...r, model: 'card', path: `/shop/cards/c${i}`, data: { ...r.data, ...(i === 0 ? { badge: 'sale' } : {}) } }));
+  dom.bindings = [{ route: '/', selector: 'li > span', path: '/shop/cards/c0', field: 'badge', aue: null, sample: 'Sale' }, { route: '/', selector: 'li > h3', path: '/shop/cards/c0', field: 'name', aue: 'text', sample: 'Boots' }];
+  dom.decisions = [{ id: 'card', decision: 'model', model: 'card', reason: 'x', confidence: 0.8, routes: ['/'] }];
+  const p = mergeImports(api, dom);
+  assert.deepEqual(validateProposal(p), []);
+  assert.equal(p.models.length, 1);
+  assert.equal(p.models[0].fieldSources.badge, 'dom');
+  assert.equal(p.records.find((r) => r.data.name === 'Boots').data.badge, 'sale');
+  assert.deepEqual(p.bindings.map((b) => `${b.path} ${b.field}`).sort(), ['/shop/products/boots badge', '/shop/products/boots name']);
+});
+
+test('rich text: marks, links, lists', () => {
+  const doc = { nodeType: 'document', content: [
+    { nodeType: 'heading-2', content: [{ nodeType: 'text', value: 'A & B', marks: [] }] },
+    { nodeType: 'unordered-list', content: [{ nodeType: 'list-item', content: [{ nodeType: 'paragraph', content: [{ nodeType: 'hyperlink', data: { uri: 'https://x.test/"' }, content: [{ nodeType: 'text', value: 'go', marks: [{ type: 'italic' }] }] }] }] }] },
+  ] };
+  assert.equal(richTextToHtml(doc), '<h2>A &amp; B</h2><ul><li><p><a href="https://x.test/&quot;"><em>go</em></a></p></li></ul>');
+});
+
+test('stardust: reads confirmed components and their instances; candidates nobody confirmed are left out', async () => {
+  const { readStardust, propertyFor } = await import('../importers/stardust.js');
+  const s = await readStardust(new URL('./fixtures/stardust/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  assert.deepEqual([...s.components.keys()].sort(), ['gone', 'shop-item']);
+  assert.deepEqual(s.annotations.map((a) => `${a.route} ${a.selector} ${a.component}`).sort(), ['/ div.nothing-here gone', '/ li.product-card shop-item']);
+  assert.equal(propertyFor(s.components, 'shop-item', 'flag').kind, 'enum');
+  assert.equal(propertyFor(s.components, 'shop-item', 'nope'), null);
+  await assert.rejects(readStardust('C:/no/such/folder'), /couldn't read migration\.json/);
+});

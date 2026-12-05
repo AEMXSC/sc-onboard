@@ -1,0 +1,105 @@
+:root {
+  --ink: #1f2a1f;
+  --muted: #5c665c;
+  --paper: #faf8f3;
+  --card: #ffffff;
+  --accent: #b3471d;
+  --accent-ink: #ffffff;
+  --line: #e4e0d6;
+  --warn: #fff1c2;
+  --info: #e6efe3;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.5; }
+main { max-width: 1120px; margin: 0 auto; padding: 0 16px 48px; }
+img { max-width: 100%; display: block; }
+a { color: inherit; }
+
+.site-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card);
+}
+.logo { font-weight: 800; text-decoration: none; letter-spacing: -0.01em; }
+.site-header nav { display: flex; gap: 20px; font-size: 15px; }
+.site-header nav a { text-decoration: none; color: var(--muted); }
+
+.promo {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center;
+  margin: 16px 0 0; padding: 10px 16px; border-radius: 8px; font-size: 15px;
+}
+.promo-info { background: var(--info); }
+.promo-warning { background: var(--warn); }
+.promo a { font-weight: 600; }
+
+.hero {
+  position: relative; display: grid; margin-top: 16px; border-radius: 12px; overflow: hidden;
+  min-height: 420px; color: #fff;
+}
+.hero-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero-copy {
+  position: relative; align-self: end; padding: 40px; max-width: 640px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
+}
+.eyebrow { text-transform: uppercase; letter-spacing: 0.08em; font-size: 13px; margin: 0; }
+.hero h1 { font-size: clamp(32px, 5vw, 52px); line-height: 1.05; margin: 8px 0; }
+.subhead { font-size: 18px; margin: 0 0 20px; }
+.button {
+  display: inline-block; padding: 12px 20px; border-radius: 8px; background: var(--accent);
+  color: var(--accent-ink); text-decoration: none; font-weight: 600;
+}
+
+.products h2, .faq h2 { margin: 40px 0 16px; }
+.product-grid {
+  list-style: none; padding: 0; margin: 0; display: grid; gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.product-card a {
+  position: relative; display: block; text-decoration: none; background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+}
+.product-card h3 { font-size: 16px; margin: 12px 14px 4px; }
+.price { margin: 0 14px 14px; font-weight: 700; }
+.badge {
+  position: absolute; top: 10px; left: 10px; padding: 2px 8px; border-radius: 99px;
+  font-size: 12px; font-weight: 700; background: #fff;
+}
+.badge-sale { background: var(--accent); color: var(--accent-ink); }
+
+.faq details { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.faq summary { cursor: pointer; font-weight: 600; }
+.faq p { margin: 8px 0 0; color: var(--muted); }
+
+.blog h1 { margin: 32px 0 16px; }
+.post-list { display: grid; gap: 24px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.post-card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding-bottom: 16px; }
+.post-card a { text-decoration: none; }
+.post-card h2 { font-size: 20px; margin: 12px 16px 4px; }
+.post-card time, .post-card p { display: block; margin: 0 16px; color: var(--muted); }
+
+.post { max-width: 720px; margin: 24px auto 0; }
+.post .lead { border-radius: 12px; }
+.post h1 { font-size: clamp(28px, 4vw, 40px); margin: 20px 0 4px; }
+.post time { color: var(--muted); }
+.post .body { font-size: 18px; }
+.author {
+  display: flex; gap: 16px; align-items: center; margin-top: 32px; padding: 16px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+}
+.author img { width: 64px; height: 64px; border-radius: 50%; }
+.author p { margin: 0; }
+.author-name { font-weight: 700; }
+
+.site-footer {
+  margin-top: 48px; padding: 24px; border-top: 1px solid var(--line); text-align: center;
+  color: var(--muted); font-size: 14px;
+}
+.site-footer .fine { font-size: 12px; }
+
+@media (max-width: 640px) {
+  .site-header { flex-direction: column; align-items: flex-start; }
+  .hero-copy { padding: 24px; }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "sc-onboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SC Onboard: point it at a running app (and its CMS or APIs) and get structured content models, records and the code changes that make the app editable in Experience Workspace with SC Studio.",
+  "bin": {
+    "sc-onboard": "runner/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "serve": "node runner/cli.mjs serve"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright": "^1.65.1"
+  }
+}

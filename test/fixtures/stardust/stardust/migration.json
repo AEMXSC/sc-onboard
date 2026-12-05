@@ -1,0 +1,5 @@
+{ "modules": [
+  { "id": "candidate-a1b2", "name": "shop-item", "status": "confirmed", "slots": [], "instances": [{ "slug": "home", "selector": "li.product-card" }] },
+  { "id": "candidate-c3d4", "status": "candidate", "slots": [], "instances": [{ "slug": "home", "selector": "section.faq" }] },
+  { "id": "candidate-e5f6", "name": "gone", "status": "confirmed", "slots": [], "instances": [{ "slug": "home", "selector": "div.nothing-here" }] }
+] }

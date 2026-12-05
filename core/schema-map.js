@@ -1,0 +1,86 @@
+/*
+ * Field kinds: the one vocabulary every importer maps into and every model is scored in.
+ * A kind becomes a property in the JSON Schema subset Experience Workspace structured content
+ * uses (the conventions of AEMXSC/sc-studio's SC Editor and SC Model Editor):
+ *
+ *   text       { type: string }
+ *   long-text  { type: string, x-semantic-type: long-text }
+ *   rich-text  { type: string, x-semantic-type: rich-text }       HTML, edited in place
+ *   image      { type: string, x-semantic-type: asset, x-asset: { types: [image] } }
+ *   url        { type: string, pattern: ^https?:// }
+ *   enum       { type: string, enum: [...] }
+ *   number     { type: number }
+ *   boolean    { type: boolean }
+ *   date       { type: string, format: date }
+ *   reference  { type: string, x-semantic-type: reference, x-reference: { schemas: [...] } }   a record path
+ *   list       { type: array, items: { type: object, properties } }
+ */
+
+export const KINDS = Object.freeze([
+  'text', 'long-text', 'rich-text', 'image', 'url', 'enum', 'number', 'boolean', 'date', 'reference', 'list',
+]);
+
+/** The schema property for one field. `opts`: title, values (enum), schemas (reference), fields (list), required. */
+export function propertyFor(kind, opts = {}) {
+  const base = opts.title ? { title: opts.title } : {};
+  switch (kind) {
+    case 'text': return { type: 'string', ...base };
+    case 'long-text': return { type: 'string', ...base, 'x-semantic-type': 'long-text' };
+    case 'rich-text': return { type: 'string', ...base, 'x-semantic-type': 'rich-text' };
+    case 'image': return { type: 'string', ...base, 'x-semantic-type': 'asset', 'x-asset': { types: ['image'] } };
+    case 'url': return { type: 'string', ...base, pattern: '^https?://' };
+    case 'enum': {
+      if (!opts.values?.length) throw new Error(`enum field "${opts.title ?? ''}" needs values`);
+      return { type: 'string', ...base, enum: [...opts.values] };
+    }
+    case 'number': return { type: 'number', ...base };
+    case 'boolean': return { type: 'boolean', ...base };
+    case 'date': return { type: 'string', ...base, format: 'date' };
+    case 'reference': return {
+      type: 'string', ...base, 'x-semantic-type': 'reference', 'x-reference': { schemas: [...(opts.schemas ?? [])] },
+    };
+    case 'list': return { type: 'array', ...base, items: objectSchema(opts.fields ?? {}) };
+    default: throw new Error(`unknown field kind "${kind}"`);
+  }
+}
+
+/** An object schema from { name: { kind, title?, values?, schemas?, fields?, required? } }. */
+export function objectSchema(fields, extra = {}) {
+  const properties = Object.fromEntries(Object.entries(fields).map(([name, spec]) => [name, propertyFor(spec.kind, spec)]));
+  const required = Object.entries(fields).filter(([, spec]) => spec.required).map(([name]) => name);
+  return { ...extra, type: 'object', ...(required.length ? { required } : {}), properties };
+}
+
+/** The kind of a schema property (the inverse of propertyFor; tolerant of hand-written schemas). */
+export function kindOf(prop = {}) {
+  if (prop.type === 'array') return 'list';
+  const semantic = prop['x-semantic-type'];
+  if (semantic === 'rich-text' || semantic === 'markdown') return 'rich-text';
+  if (semantic === 'long-text') return 'long-text';
+  if (semantic === 'asset' || semantic === 'image') return 'image';
+  if (semantic === 'reference') return 'reference';
+  if (Array.isArray(prop.enum)) return 'enum';
+  if (prop.type === 'number' || prop.type === 'integer') return 'number';
+  if (prop.type === 'boolean') return 'boolean';
+  if (prop.format === 'date' || prop.format === 'date-time') return 'date';
+  if (prop.format === 'uri' || /^\^https/.test(prop.pattern ?? '')) return 'url';
+  return 'text';
+}
+
+/** Every leaf field of a schema as [pointer, kind]; list items as "items[].question". Lists also list themselves. */
+export function leafKinds(schema, prefix = '') {
+  return Object.entries(schema?.properties ?? {}).flatMap(([name, prop]) => {
+    const pointer = `${prefix}${name}`;
+    const kind = kindOf(prop);
+    if (kind !== 'list') return [[pointer, kind]];
+    return [[pointer, 'list'], ...leafKinds(prop.items, `${pointer}[].`)];
+  });
+}
+
+/** How Studio's bridge edits a kind in place: data-aue-type, or null (edited in the panel). */
+export function aueType(kind) {
+  if (kind === 'text') return 'text';
+  if (kind === 'long-text' || kind === 'rich-text') return 'richtext';
+  if (kind === 'image') return 'media';
+  return null;
+}

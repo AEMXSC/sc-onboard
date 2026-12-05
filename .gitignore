@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+runs/
+.env*
+*.log
+config-backup-*/
+frontdoor/config.json
+.wrangler/

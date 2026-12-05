@@ -1,0 +1,228 @@
+/*
+ * Writes an approved proposal to Experience Workspace: models, records, preview and publish.
+ * planApply() is pure: the list of writes, so the CLI's dry run and the Onboard screen show
+ * exactly what will happen. runApply() does them with a fetch you pass in (Node: a bearer
+ * token; the screen: the da.live SDK's daFetch, the author's own sign-in).
+ *
+ * Endpoints, as AEMXSC/sc-studio and AEMXSC/wknd-next use them:
+ *   models    POST https://admin.da.live/source/<org>/<site>/.da/forms/schemas/<name>.html  (form data)
+ *   records   PUT  https://sc-api.adobeaem.workers.dev/source/<org>/<site><path>.json      (JSON)
+ *   publish   POST the same record URL (previews and publishes it, and reindexes it)
+ *   index     POST https://sc-api.adobeaem.workers.dev/<tier>/<org>/<site>/query.json   once per site, only when asked
+ */
+import { approved, validateProposal } from './proposal.js';
+import { leafKinds } from './schema-map.js';
+import { authorOrigin, damTarget, uploadToAem } from './aem-assets.js';
+
+export const DA_ADMIN = 'https://admin.da.live';
+export const SC_API = 'https://sc-api.adobeaem.workers.dev';
+export const DA_CONTENT = 'https://content.da.live';
+
+/**
+ * Preview and publish on the admin API: Source Bus (Helix 6) sites take them on api.aem.live, the
+ * others on admin.hlx.page (as AEMXSC/sc-studio record-helpers.js aemAdminUrl).
+ */
+export function aemAdminUrl(route, { org, site, path }, sourceBus) {
+  return sourceBus
+    ? `https://api.aem.live/${org}/sites/${site}/${route}${path}`
+    : `https://admin.hlx.page/${route}/${org}/${site}/main${path}`;
+}
+
+/** A published image's public address: the media bus file its aem.live path redirects to. */
+export async function publicMediaUrl({ org, site, path }, fetchPublic = fetch) {
+  const live = `https://main--${site}--${org}.aem.live${path}`;
+  const res = await fetchPublic(live, { method: 'HEAD', redirect: 'manual' });
+  const to = res.headers.get('location');
+  return to ? new URL(to, live).href : live;
+}
+
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** A model as its Experience Workspace page (as SC Model Editor and sc-studio's scripts save it). */
+export function modelToHtml(schema) {
+  return `<body><header></header><main><div><pre><code>${escapeHtml(JSON.stringify(schema, null, 2))}</code></pre></div></main><footer></footer></body>`;
+}
+
+/** A model's JSON from its page, or null. */
+export function modelFromHtml(html) {
+  const code = /<code>([\s\S]*?)<\/code>/.exec(html ?? '')?.[1];
+  if (!code) return null;
+  return JSON.parse(code.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+}
+
+/** The image values of a record: [pointer, url] for image fields, list items included. */
+export function imageValues(model, data) {
+  return leafKinds(model.schema).filter(([, kind]) => kind === 'image').flatMap(([leaf]) => {
+    const [list, sub] = leaf.split('[].');
+    if (!sub) return typeof data[list] === 'string' ? [[list, data[list]]] : [];
+    return (data[list] ?? []).map((item, i) => [`${list}/${i}/${sub}`, item?.[sub]]).filter(([, v]) => typeof v === 'string');
+  }).filter(([, url]) => /^https?:\/\//.test(url));
+}
+
+/** A file name for an image URL: its last segment, or its path as a slug, with an extension. */
+export function assetFileName(url) {
+  const u = new URL(url);
+  const last = u.pathname.split('/').filter(Boolean).at(-1) ?? 'image';
+  if (/\.(jpe?g|png|gif|webp|avif|svg)$/i.test(last)) return last.toLowerCase();
+  return `${u.pathname.split('/').filter(Boolean).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-') || 'image'}.jpg`;
+}
+
+/** Copies of a record's images into its own media folder (<folder>/.<record>/<file>), as EW's form stores uploads. */
+function assetOps(p, r, assets, aemRepo, publishImages) {
+  const model = p.models.find((m) => m.name === r.model);
+  const parent = r.path.slice(0, r.path.lastIndexOf('/'));
+  const record = r.path.slice(parent.length + 1);
+  const seen = new Set();
+  return imageValues(model, r.data).filter(([, url]) => !seen.has(url) && seen.add(url)).map(([, url]) => {
+    if (assets === 'aem') {
+      const t = damTarget(p, r, assetFileName(url));
+      return { op: 'aem-asset', label: `AEM Assets ${t.path}`, from: url, author: authorOrigin(aemRepo), folder: t.folder, file: t.file, url: `${authorOrigin(aemRepo)}${t.path}`, record: r.path };
+    }
+    return {
+      op: 'asset',
+      label: `image ${parent}/.${record}/${assetFileName(url)}`,
+      from: url,
+      url: `${DA_ADMIN}/source/${p.site.org}/${p.site.site}${parent}/.${record}/${assetFileName(url)}`,
+      record: r.path,
+      ...(publishImages ? { web: { org: p.site.org, site: p.site.site, path: `${parent}/.${record}/${assetFileName(url)}` } } : {}),
+    };
+  });
+}
+
+/**
+ * The writes for a proposal, in order. Options:
+ *   publish (default true), buildIndex (default false),
+ *   assets: "ew" (default: copy images into Experience Workspace) | "aem" (AEM Assets: needs aemRepo,
+ *           the author repository) | "keep" (keep the original URLs)
+ */
+export function planApply(proposal, { publish = true, buildIndex = false, assets = 'ew', aemRepo = null } = {}) {
+  if (!['ew', 'aem', 'keep'].includes(assets)) throw new Error('assets must be "ew", "aem" or "keep"');
+  if (assets === 'aem') authorOrigin(aemRepo); // a readable error before anything is planned
+  const errors = validateProposal(proposal);
+  if (errors.length) throw new Error(`The proposal isn't valid:\n- ${errors.join('\n- ')}`);
+  const p = approved(proposal);
+  const { org, site } = p.site;
+  const ops = p.models.map((m) => ({
+    op: 'model',
+    label: `model ${m.name}`,
+    url: `${DA_ADMIN}/source/${org}/${site}/.da/forms/schemas/${m.name}.html`,
+    schema: { title: m.title, ...m.schema },
+  }));
+  for (const r of p.records) {
+    const url = `${SC_API}/source/${org}/${site}${r.path}.json`;
+    if (assets !== 'keep') ops.push(...assetOps(p, r, assets, aemRepo, publish));
+    ops.push({ op: 'record', label: `record ${r.path}`, url, doc: { metadata: { schemaName: r.model, title: r.title }, data: r.data } });
+    if (publish) ops.push({ op: 'publish', label: `publish ${r.path}`, url });
+  }
+  if (buildIndex) {
+    for (const tier of ['preview', 'live']) {
+      ops.push({ op: 'index', label: `build ${tier} index`, url: `${SC_API}/${tier}/${org}/${site}/query.json` });
+    }
+  }
+  return ops;
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What already exists where the plan writes: { backups: { url: text }, conflicts: [label] }.
+ * A conflict is an existing model with a different schema: apply stops unless overwrite is set.
+ */
+export async function checkExisting(ops, fetchFn) {
+  const backups = {};
+  const conflicts = [];
+  for (const o of ops.filter((x) => x.op === 'model' || x.op === 'record')) {
+    const res = await fetchFn(o.url, { cache: 'no-store' });
+    if (res.status === 404) continue;
+    if (!res.ok) throw new Error(`${o.label}: reading what's there returned HTTP ${res.status}`);
+    const text = await res.text();
+    backups[o.url] = text;
+    if (o.op === 'model' && !sameJson(modelFromHtml(text), o.schema)) conflicts.push(o.label);
+  }
+  return { backups, conflicts };
+}
+
+/** A copy of data with every string equal to a key of `moved` replaced by its value. */
+function relink(value, moved) {
+  if (typeof value === 'string') return moved.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((v) => relink(v, moved));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, relink(v, moved)]));
+  return value;
+}
+
+/**
+ * Does the writes. Stops at the first failure; returns [{ label, status, ok }].
+ * `fetchFn` writes to Experience Workspace (signed in); `download` reads the app's images (no sign-in).
+ * A copied image's new address replaces the original in its record before the record is written.
+ */
+export async function runApply(ops, fetchFn, { log = () => {}, download = fetch, aemFetch = null, putFetch = fetch, sourceBus = false } = {}) {
+  const results = [];
+  const moved = new Map(); // record path → Map(original URL → EW URL)
+  for (const o of ops) {
+    let init;
+    let doc = o.doc;
+    if (o.op === 'aem-asset') {
+      if (!aemFetch) throw new Error('AEM Assets needs an AEM token (AEM_TOKEN)');
+      try {
+        const src = await download(o.from);
+        if (!src.ok) throw new Error(`downloading ${o.from} returned HTTP ${src.status}`);
+        const href = await uploadToAem({ author: o.author, folder: o.folder, file: o.file, bytes: new Uint8Array(await src.arrayBuffer()), mimeType: src.headers.get('content-type') ?? 'image/jpeg' }, aemFetch, { putFetch });
+        if (!moved.has(o.record)) moved.set(o.record, new Map());
+        moved.get(o.record).set(o.from, href);
+        results.push({ label: o.label, status: 201, ok: true });
+        log(`ok   201 ${o.label}`);
+        continue;
+      } catch (e) {
+        results.push({ label: o.label, status: 0, ok: false });
+        log(`FAIL ${o.label}: ${e.message}`);
+        break;
+      }
+    }
+    if (o.op === 'asset') {
+      const src = await download(o.from);
+      if (!src.ok) {
+        results.push({ label: o.label, status: src.status, ok: false });
+        log(`FAIL ${src.status} downloading ${o.from}`);
+        break;
+      }
+      const body = new FormData();
+      body.append('data', new Blob([await src.arrayBuffer()], { type: src.headers.get('content-type') ?? 'image/jpeg' }));
+      init = { method: 'POST', body };
+    } else if (o.op === 'model') {
+      const body = new FormData();
+      body.append('data', new Blob([modelToHtml(o.schema)], { type: 'text/html' }));
+      init = { method: 'POST', body };
+    } else if (o.op === 'record') {
+      const path = o.label.replace(/^record /, '');
+      doc = moved.has(path) ? { ...o.doc, data: relink(o.doc.data, moved.get(path)) } : o.doc;
+      init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) };
+    } else {
+      init = { method: 'POST' };
+    }
+    const res = await fetchFn(o.url, init);
+    if (o.op === 'asset' && res.ok) {
+      // EW's own address needs a sign-in (an org with access control answers 401). Publishing the
+      // image puts it on the public media bus; the record holds that address.
+      let href = (await res.json().catch(() => null))?.source?.contentUrl ?? o.url.replace(`${DA_ADMIN}/source/`, `${DA_CONTENT}/`);
+      if (o.web) {
+        for (const tier of ['preview', 'live']) {
+          const pub = await fetchFn(aemAdminUrl(tier, o.web, sourceBus), { method: 'POST' });
+          if (!pub.ok) {
+            results.push({ label: `${tier} ${o.label}`, status: pub.status, ok: false });
+            log(`FAIL ${pub.status} ${tier} ${o.label}`);
+            return results;
+          }
+        }
+        href = await publicMediaUrl(o.web, download);
+      }
+      if (!moved.has(o.record)) moved.set(o.record, new Map());
+      moved.get(o.record).set(o.from, href);
+    }
+    const result = { label: o.label, status: res.status, ok: res.ok };
+    results.push(result);
+    log(`${res.ok ? 'ok  ' : 'FAIL'} ${res.status} ${o.label}`);
+    if (res.status === 401) throw new Error('401: the sign-in expired. Sign in again and rerun.');
+    if (!res.ok) break;
+  }
+  return results;
+}

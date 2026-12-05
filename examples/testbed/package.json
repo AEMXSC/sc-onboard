@@ -1,0 +1,21 @@
+{
+  "name": "sc-onboard-testbed",
+  "private": true,
+  "description": "A small Next.js app built the way AI app builders build them: copy hardcoded in components and data files. SC Onboard's test subject. CONTENT_SOURCE=cms reads the same content from a mock Contentful-shaped API instead.",
+  "scripts": {
+    "dev": "next dev -p 3200",
+    "build": "next build",
+    "start": "next start -p 3200"
+  },
+  "dependencies": {
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,8 @@
+{ "name": "shop-item", "title": "Shop item",
+  "anatomy": [{ "part": "label", "selector": "h3" }, { "part": "cost", "selector": ".price" }, { "part": "flag", "selector": ".badge" }, { "part": "photo", "selector": "img" }],
+  "properties": [
+    { "name": "item-name", "type": "text", "part": "label", "description": "Product name" },
+    { "name": "cost", "type": "number", "part": "cost" },
+    { "name": "flag", "type": "select", "options": ["new", "sale", "bestseller", "clearance"], "part": "flag" },
+    { "name": "photo", "type": "image", "part": "photo" }
+  ] }
