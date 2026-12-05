@@ -22,6 +22,7 @@ import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
 import { createSite } from '../core/site.js';
+import { addFrontdoorChannel } from '../core/site-config.js';
 
 const ORIGINS = /^(https:\/\/([a-z0-9-]+\.)*(da\.live|aem\.live|aem\.page)|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
@@ -136,7 +137,7 @@ async function apply(request, env, name, token) {
   if (o.assets === 'aem') return json({ error: 'AEM Assets needs an AEM token: use EW media here, or the local runner' }, 400);
   const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew' });
   const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
-  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: 'Channels for the front door are set when you apply.' });
+  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: "On Write, the front door is also added to the site's channels, so SC Studio can edit it." });
   // one write at a time per run: a second press while one runs is refused
   const runKey = `runs/${name}/run.json`;
   const before = await readJson(env.RUNS, runKey);
@@ -166,7 +167,17 @@ async function apply(request, env, name, token) {
   const ok = results.length === ops.length && results.every((r) => r.ok);
   // the front door: this site's app and its Edge Delivery pages on one domain, editable in SC Studio
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
-  if (ok) await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
+  if (ok) {
+    await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
+    // the front door as a channel of the site, so SC Studio edits it (add only; backed up first)
+    try {
+      const ch = await addFrontdoorChannel({ org: proposal.site.org, site: proposal.site.site, url: `https://${host}` }, authed(token));
+      if (ch.changes.length) await env.RUNS.put(`runs/${name}/site-config-backup-${Date.now()}.json`, JSON.stringify(ch.backup));
+      log.push(...ch.changes);
+    } catch (e) {
+      log.push(`The front door couldn't be listed as a channel: ${e.message}`);
+    }
+  }
   const run = await readJson(env.RUNS, runKey);
   delete run.applying;
   run.applied = { at: new Date().toISOString(), ok, writes: results.length, failed: results.filter((r) => !r.ok).map((r) => `${r.status} ${r.label}`) };

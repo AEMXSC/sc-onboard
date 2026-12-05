@@ -45,3 +45,22 @@ test('front door: Edge Delivery serves its pages, and its code only for its page
   assert.equal(isEds('/media_123abc.jpg', 'https://onboard-x.aemxsc.com/campaigns/spring', eds), true);
   assert.equal(isEds('/stories', null, { routes: [] }), false, 'no EDS routes: all app');
 });
+
+test('site config: the front door is added as a channel, add only', async () => {
+  const { addSiteSettings, addFrontdoorChannel } = await import('../core/site-config.js');
+  const existing = { ':type': 'multi-sheet', ':names': ['data', 'channels'], data: { data: [{ key: 'x', value: '1' }] }, channels: { data: [{ schema: 'hero', label: 'Kiosk', url: 'https://k.test/', device: 'kiosk' }] } };
+  const { cfg, changes } = addSiteSettings(existing, [{ schema: '', label: 'App', url: 'https://onboard-x.aemxsc.com/?tier={tier}', device: 'desktop' }]);
+  assert.equal(cfg.channels.data.length, 2, 'the existing channel is kept');
+  assert.ok(cfg.data.data.some((r) => r.key === 'x'), 'other rows kept');
+  assert.ok(cfg.data.data.some((r) => r.key === 'sc-studio.form' && r.value === 'live'));
+  assert.equal(changes.length, 2);
+  assert.equal(addSiteSettings(cfg, [{ schema: '', label: 'App', url: 'https://onboard-x.aemxsc.com/?tier={tier}', device: 'desktop' }]).changes.length, 0, 'idempotent');
+  let posted = null;
+  const fetchFn = async (url, init = {}) => {
+    if (init.method === 'POST') { posted = JSON.parse(init.body.get('config')); return new Response('', { status: 200 }); }
+    return new Response('', { status: 404 });
+  };
+  const r = await addFrontdoorChannel({ org: 'aemxsc', site: 'onboard-x', url: 'https://onboard-x.aemxsc.com/' }, fetchFn);
+  assert.equal(r.backup, null);
+  assert.equal(posted.channels.data[0].url, 'https://onboard-x.aemxsc.com/?tier={tier}');
+});

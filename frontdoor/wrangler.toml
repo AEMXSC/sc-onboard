@@ -7,15 +7,15 @@ main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# each onboarded site's own address (custom domains on aemxsc.com; the hosted runner adds new
+# ones through the Cloudflare API once it has a scoped token)
+routes = [
+  { pattern = "onboard-contentful.aemxsc.com", custom_domain = true },
+]
+
 [[kv_namespaces]]
 binding = "KV"
 id = "7cc94140a9034ddebe75d8d7e439ade7"
 
 [vars]
 DEFAULT_HOST = "onboard-contentful.aemxsc.com"
-
-# each onboarded site's own address (custom domains on aemxsc.com; the hosted runner adds new
-# ones through the Cloudflare API once it has a scoped token)
-routes = [
-  { pattern = "onboard-contentful.aemxsc.com", custom_domain = true },
-]
