@@ -419,3 +419,14 @@ test('splitWrites: models first, record chains whole and spread over groups, ind
   assert.deepEqual(g.filter((o) => o.label.endsWith('/r/2')).map((o) => o.op), ['asset', 'record', 'publish']);
   assert.equal(splitWrites(ops, 10).shards.length, 3);
 });
+
+test('cleanHtml: formatting kept, classes and wrappers gone, plain text when nothing else is left', async () => {
+  const { cleanHtml } = await import('../core/values.js');
+  assert.equal(cleanHtml('<span class="font-bold normal-case">Total</span><span class="md:hidden">: </span><span>$0</span>'), 'Total: $0');
+  assert.equal(cleanHtml('<p class="x">One <b>two</b> <a href="https://a.com" class="y">link</a></p><p></p>'), '<p>One <strong>two</strong> <a href="https://a.com">link</a></p>');
+  assert.equal(cleanHtml('<a href="javascript:alert(1)">x</a>'), 'x');
+  assert.equal(cleanHtml('<p onclick="x()">Hi<script>bad()</script></p>'), '<p>Hi</p>');
+  assert.equal(cleanHtml('Tom &amp; Jerry'), 'Tom & Jerry');
+  const { meaningful } = await import('../importers/infer.js');
+  for (const c of ['normal-case', 'group', 'tabular-nums']) assert.equal(meaningful(c), false, c);
+});

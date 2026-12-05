@@ -15,7 +15,7 @@
  */
 import { emptyProposal, slugify } from '../core/proposal.js';
 import { aueType, objectSchema } from '../core/schema-map.js';
-import { norm, originalImage } from '../core/values.js';
+import { cleanHtml, norm, originalImage } from '../core/values.js';
 import { camel, classesOf, fieldName, inferKind, modelName, plural, storedValue, unique } from './infer.js';
 import { propertyFor } from './stardust-names.js';
 
@@ -89,12 +89,14 @@ function observe(unit, origin) {
       obs.push({ key: `${k}|image`, source: 'image', value: originalImage(el.src), el });
       if (el.alt && !texts.has(el.alt)) obs.push({ key: `${k}|alt`, source: 'text', value: el.alt, el, role: 'alt' });
     } else if (el.kind === 'rich') {
-      obs.push({ key: `${k}|rich`, source: 'rich', value: el.html, el });
+      // the page's HTML as content (formatting only); a block that's only styling wrappers is plain text
+      const html = cleanHtml(el.html);
+      obs.push(/<[a-z]/i.test(html) ? { key: `${k}|rich`, source: 'rich', value: html, el } : { key: `${k}|text`, source: 'text', value: html, el });
     } else if (el.datetime) {
       obs.push({ key: `${k}|date`, source: 'date', value: el.datetime.slice(0, 10), el });
     } else {
       const ownLink = el.tag === 'a' && el.href && !el.href.startsWith(origin) && !sharedExternal;
-      obs.push({ key: `${k}|text`, source: 'text', value: el.html ?? el.text, el, role: ownLink ? 'label' : undefined });
+      obs.push({ key: `${k}|text`, source: 'text', value: el.html ? cleanHtml(el.html) : el.text, el, role: ownLink ? 'label' : undefined });
       if (ownLink) obs.push({ key: `${k}|url`, source: 'url', value: el.href, el, role: 'url', hidden: true });
     }
   }

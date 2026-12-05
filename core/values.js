@@ -67,3 +67,35 @@ export const leafName = (pointer) => String(pointer).split('/').filter((p) => !/
 
 /** The value at a data pointer. */
 export const valueAt = (data, pointer) => String(pointer).split('/').reduce((n, part) => (n == null ? n : n[part]), data);
+
+const KEEP = new Set(['p', 'br', 'strong', 'em', 'u', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'sub', 'sup']);
+const RENAME = { b: 'strong', i: 'em' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ' };
+
+/**
+ * A page's HTML as content: only formatting tags are kept (paragraphs, bold, italic, links, lists,
+ * headings), every class and style goes, wrappers like <span> and <div> are unwrapped, and a link
+ * keeps its href. When no tag is left, the plain text (entities decoded).
+ */
+export function cleanHtml(html) {
+  const out = String(html ?? '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|svg|template)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(\/?)([a-z][a-z0-9-]*)\b([^>]*)>/gi, (_, close, tag, attrs) => {
+      const t = RENAME[tag.toLowerCase()] ?? tag.toLowerCase();
+      if (!KEEP.has(t)) return t === 'div' ? ' ' : '';
+      if (close) return t === 'br' ? '' : `</${t}>`;
+      if (t === 'a') {
+        const href = /\bhref\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
+        const url = href ? (href[2] ?? href[3]) : '';
+        return /^(https?:|\/|#|mailto:)/i.test(url) ? `<a href="${url.replace(/"/g, '&quot;')}">` : '<a>';
+      }
+      return `<${t}>`;
+    })
+    .replace(/<a>([\s\S]*?)<\/a>/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/<(p|li|h[1-6]|blockquote)>\s*<\/\1>/g, '')
+    .trim();
+  if (/<[a-z]/i.test(out)) return out;
+  return out.replace(/&(#39|[a-z]+);/gi, (m, e) => ENTITIES[e.toLowerCase()] ?? m).trim();
+}
