@@ -280,6 +280,7 @@ function renderReport() {
   if (!run) return;
   const ai = run.readability?.before;
   const kept = p ? p.decisions.filter((d) => d.decision !== 'skip' && d.model).length : '–';
+  const coverage = Object.entries(run.coverage ?? {});
   box.replaceChildren(h('div', { class: 'report' },
     h('div', { class: 'kpis' },
       kpi('Pages read', run.counts?.pages ?? '–', run.counts ? `${run.counts.elements} elements` : null),
@@ -310,6 +311,15 @@ function renderReport() {
       run.frontdoorErrors.last ? ` (latest: ${run.frontdoorErrors.last.path}, ${run.frontdoorErrors.last.reason})` : ''),
     run.drift && h('h3', {}, 'Drift'),
     run.drift && driftPanel(run),
+    coverage.length > 0 && h('h3', {}, 'Marked for SC Studio, page by page'),
+    coverage.length > 0 && h('table', { class: 'table' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', {}, 'Records'), h('th', {}, 'Fields'), h('th', {}, 'Measured'), h('th', {}, 'Missing, for example'))),
+      h('tbody', {}, coverage.map(([route, c]) => h('tr', {},
+        h('td', {}, route),
+        h('td', {}, h('span', { class: c.records.found < 0.8 * c.records.expected ? 'pill low' : null }, `${c.records.found} of ${c.records.expected} records`)),
+        h('td', {}, `${c.fields.found} of ${c.fields.expected} fields`),
+        h('td', {}, ago(c.at)),
+        h('td', {}, (c.missing ?? []).slice(0, 3).join(', ')))))),
     run.pr && h('h3', {}, 'Code changes'),
     run.pr && prPanel(run),
     h('h3', {}, 'Log'),

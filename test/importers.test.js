@@ -194,6 +194,27 @@ test('dom: a list of 20 two-field items becomes 20 records of a new model, refer
   assert.equal(fd.routes['/'].find((b) => b.path === logos[0].path && b.field === 'logoName').label, 'logoName');
 });
 
+test('dom: a field whose text changed between two reads of the page is left out, as a skip decision', () => {
+  const section = { selector: 'main > section.demo', signature: 'section.demo' };
+  const el = (tag, cls, text, extra = {}) => ({
+    selector: `main > section.demo > ${tag}.${cls}`, tag, cls, landmark: 'main', kind: 'text', text, section, item: null, rel: `${tag}.${cls}`, box: { x: 0, y: 0, w: 300, h: 40 }, ...extra,
+  });
+  const elements = [el('h2', 'demo-title', 'Try the moderation API'), el('p', 'demo-intro', 'Upload a picture and see what it finds'), el('p', 'demo-result', 'nsfw: 0.182', { changing: true })];
+  const ticker = { ...el('p', 'ticker-price', 'MUX 12.04', { changing: true }), selector: 'main > section.ticker > p', section: { selector: 'main > section.ticker', signature: 'section.ticker' } };
+  const p = importDom({ url: 'http://x.test/', endpoints: [], routes: [{ route: '/', title: 'Home', screenshot: 'screenshots/1.jpg', elements: [...elements, ticker], rawText: elements.map((e) => e.text).join(' ') }] }, site);
+  assert.deepEqual(validateProposal(p), []);
+  const demo = p.records.find((r) => r.model === 'demo');
+  assert.deepEqual(Object.values(demo.data).sort(), ['Try the moderation API', 'Upload a picture and see what it finds']);
+  assert.equal(Object.keys(p.models.find((m) => m.name === 'demo').schema.properties).length, 2);
+  assert.ok(!p.bindings.some((b) => b.selector === elements[2].selector), 'not bound');
+  const d = p.decisions.find((x) => x.reason === 'Changes between two reads of the page: live or personalized content' && !x.model);
+  assert.equal(d?.decision, 'skip');
+  assert.equal(d.selector, elements[2].selector);
+  assert.deepEqual(d.routes, ['/']);
+  assert.notEqual(p.decisions.find((x) => x.model === 'demo').decision, 'skip', 'the rest of the section is still a model');
+  assert.equal(p.decisions.find((x) => x.model === 'ticker').decision, 'skip', 'a model with nothing left is skipped');
+});
+
 test('dom: a split-out model gets its own folder, so renaming it leaves the parent record where it is', async () => {
   const { applyPatch } = await import('../core/refine.js');
   const p = importDom(logoWall(20), site);

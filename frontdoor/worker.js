@@ -17,6 +17,8 @@
  *   - caches the app's HTML for 60 s for anonymous GETs (no Cookie, no Authorization, not ?tier=preview)
  *   - keeps the copy out of search (X-Robots-Tag: noindex, nofollow) unless the site's config has
  *     indexable: true (set by a maintainer in KV, per site)
+ *   - measures coverage: once marking settles, the browser posts the records and fields it marked
+ *     (POST /.sc-frontdoor/coverage), kept per route in KV coverage:<host>:<route> for 7 days
  * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable? }.
  */
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
@@ -127,6 +129,61 @@ export function reorderedEntries(bindings, valueOf) {
 }
 
 const MARK_PATH = '/.sc-frontdoor/mark.js';
+const COVERAGE_PATH = '/.sc-frontdoor/coverage';
+const COVERAGE_MAX = 20 * 1024;
+const COVERAGE_TTL = 7 * 24 * 60 * 60;
+
+/**
+ * One page's coverage: of the records and SC Studio fields its marks expect, how many the browser
+ * marked. A field is expected when MARK marks it (a top-level field with an aue type). foundPaths:
+ * the data-content-path values on the page; foundFields: [record path, field] of each data-aue-prop.
+ * missing: the first 50 fields not found, as "<record path>/<field>". Runs in the browser too (MARK).
+ */
+export function coverageOf(marks, foundPaths, foundFields) {
+  const paths = new Set(foundPaths);
+  const fields = new Set(foundFields.map(([p, f]) => `${p}/${f}`));
+  const records = [...new Set(marks.map((m) => m.path))];
+  const want = [...new Set(marks.filter((m) => m.aue && !String(m.field).includes('/')).map((m) => `${m.path}/${m.field}`))];
+  const missing = want.filter((k) => !fields.has(k));
+  return {
+    records: { found: records.filter((p) => paths.has(p)).length, expected: records.length },
+    fields: { found: want.length - missing.length, expected: want.length },
+    missing: missing.slice(0, 50),
+  };
+}
+
+export const coverageKey = (host, route) => `coverage:${host}:${route}`;
+
+/** Keeps a route's latest coverage for 7 days (only its counts, the first 50 missing fields and when). */
+export async function saveCoverage(kv, host, route, c) {
+  const n = (x) => Math.max(0, Math.floor(Number(x) || 0));
+  const count = (x) => ({ found: n(x?.found), expected: n(x?.expected) });
+  const value = {
+    records: count(c?.records),
+    fields: count(c?.fields),
+    missing: (Array.isArray(c?.missing) ? c.missing : []).slice(0, 50).map((m) => String(m).slice(0, 300)),
+    at: new Date().toISOString(),
+  };
+  await kv.put(coverageKey(host, route), JSON.stringify(value), { expirationTtl: COVERAGE_TTL });
+  return value;
+}
+
+/** The browser's coverage beacon (POST from MARK): kept only for this host's routes with bindings. */
+async function receiveCoverage(request, env, url) {
+  const answer = (status) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
+  if (request.method !== 'POST') return answer(405);
+  if (Number(request.headers.get('Content-Length')) > COVERAGE_MAX) return answer(413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > COVERAGE_MAX) return answer(413);
+  let body;
+  try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return answer(400); }
+  const route = String(body?.path ?? '').replace(/\/+$/, '') || '/';
+  const config = await configFor(url.host, env);
+  if (!config?.routes?.[route]?.length) return answer(403);
+  await saveCoverage(env.KV, url.host, route, body);
+  return answer(204);
+}
+
 // String.raw: the script's regular expressions keep their backslashes
 const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const v=JSON.parse(d.textContent);const site=d.dataset.site;
 const keepSite=()=>{if(site&&!document.querySelector('meta[name="sc:site"]')){const m=document.createElement('meta');m.name='sc:site';m.content=site;document.head.append(m);return true;}return false;};
@@ -172,8 +229,12 @@ if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('da
 if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
 else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val))el.innerHTML=val;else el.textContent=val;}}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
+const cov=${coverageOf};const route=d.dataset.route;
+const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
+const c=cov(v,[...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path')),[...document.querySelectorAll('[data-aue-prop]')].map((e)=>[rec(e),e.getAttribute('data-aue-prop')]));
+navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,...c}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
-o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>o.disconnect(),15000);})();`;
+o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
 const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
 
@@ -314,7 +375,7 @@ async function markApp(rewriter, { config, url, env, headers }) {
   rewriter = rewriter.on('body', {
     element(body) {
       // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
-      body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
+      body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
     },
   });
   headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})${late ? `; ${late} records late` : ''}`);
@@ -358,6 +419,15 @@ export default {
     const url = new URL(request.url);
     // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
     if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    // the browser's coverage beacon: its own route, never proxied or cached; its failure never touches a page
+    if (url.pathname === COVERAGE_PATH) {
+      try {
+        return await receiveCoverage(request, env, url);
+      } catch (e) {
+        console.error(`front door: coverage for ${url.host} failed: ${e.message}`);
+        return new Response(null, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
     let config;
     let eds;
     let origin;

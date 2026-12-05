@@ -7,6 +7,9 @@
  *   - endpoints: the JSON the page fetches in the browser (an API or CMS behind the app)
  *   - rawText: the page's text WITHOUT JavaScript, as AI crawlers (GPTBot, ClaudeBot) read it
  *   - a full-page screenshot, for the review screen
+ * Consent banners are accepted before a page is read, and their text is never read. Each page is
+ * read twice, REREAD_MS apart: an element whose text changed in between is marked `changing`
+ * (live or personalized content).
  * Approach credit: paolomoz/stardust-lite content-dump (visible-content walk, phrasing-aware text).
  */
 // Isomorphic: the browser and the storage come in (runner/capture.mjs on a PC; hosted/ in a Worker
@@ -17,13 +20,19 @@ const IDLE_MS = 3000; // how long to wait for a loaded page to go quiet
 const PARALLEL = 3; // pages read at once
 const BUSY_WAITS = [5000, 15000]; // waits before trying a 429/503 page again
 const SETTLE_MS = 800;
+const REREAD_MS = 3000; // the second read, to tell live or personalized text from content
+
+/** Consent banners' accept buttons (OneTrust, CookieYes, Osano, Cookiebot, Didomi), clicked before a page is read. */
+export const CONSENT_ACCEPT = ['#onetrust-accept-btn-handler', '.cky-btn-accept', '.osano-cm-accept-all', '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', '#didomi-notice-agree-button'];
+/** The same banners' containers: nothing inside them is content. */
+export const CONSENT_BANNERS = ['#onetrust-consent-sdk', '.cky-consent-container', '.osano-cm-window', '#CybotCookiebotDialog', '#didomi-host'];
 
 /**
  * Runs in the page: the content inventory. `annotations` (optional, from Stardust): component
  * instances on this page, { selector, component, parts: [{ part, selector }] }; every element
- * inside one is tagged with its component and part.
+ * inside one is tagged with its component and part. `banners`: selectors of containers to ignore.
  */
-function inventory(annotations = []) {
+export function inventory({ annotations = [], banners = [] } = {}) {
   const PHRASING = new Set(['A', 'B', 'STRONG', 'EM', 'I', 'SPAN', 'CODE', 'SMALL', 'BR', 'SUB', 'SUP', 'MARK', 'ABBR']);
   const TEXT_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'SPAN', 'A', 'LI', 'SUMMARY', 'TIME', 'BUTTON', 'FIGCAPTION', 'BLOCKQUOTE', 'DT', 'DD', 'TD', 'TH', 'LABEL', 'STRONG', 'SMALL']);
   const visible = (el) => {
@@ -141,8 +150,10 @@ function inventory(annotations = []) {
     seen.add(el);
     out.push(rec);
   };
+  const banner = banners.join(', ');
   document.querySelectorAll('body *').forEach((el) => {
     if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG'].includes(el.tagName.toUpperCase())) return;
+    if (banner && el.closest(banner)) return;
     if (el.tagName === 'IMG' || richBlock(el)) consider(el);
     else if (TEXT_TAGS.has(el.tagName) && onlyPhrasing(el)) consider(el);
   });
@@ -226,6 +237,27 @@ export const crawlPlan = (start, routes) => (routes
   : { queue: [start.pathname.replace(/\/+$/, '') || '/'], follow: true });
 
 /**
+ * The first read's elements, those whose text changed by the second read marked `changing`: the
+ * element at the same selector shows other text, and the first text is nowhere on the page any
+ * more (text that only moved, when something was inserted above it, is not changing).
+ */
+export function markChanging(first, second) {
+  const at = new Map(second.map((e) => [e.selector, e.text]));
+  const texts = new Set(second.map((e) => e.text));
+  return first.map((e) => (at.has(e.selector) && at.get(e.selector) !== e.text && !texts.has(e.text) ? { ...e, changing: true } : e));
+}
+
+/** Clicks the first consent banner's accept button that shows, if any. */
+async function acceptConsent(page) {
+  for (const sel of CONSENT_ACCEPT) {
+    const button = page.locator(sel).first();
+    if (!(await button.isVisible().catch(() => false))) continue;
+    await button.click({ timeout: 2000 }).catch(() => {});
+    return;
+  }
+}
+
+/**
  * Crawls `url` (and same-origin pages it links to, up to maxRoutes) into `outDir`:
  * capture.json and screenshots/<n>.png. Returns the capture.
  */
@@ -280,9 +312,12 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
         await log(`skip ${route}: HTTP ${res?.status() ?? 'no response'}`);
         return null;
       }
+      await acceptConsent(page);
       await page.waitForTimeout(SETTLE_MS);
-      const inv = await page.evaluate(inventory, annotations.filter((a) => a.route === route));
+      const inv = await page.evaluate(inventory, { annotations: annotations.filter((a) => a.route === route), banners: CONSENT_BANNERS });
       if (inv.unmatched.length) log(`stardust: on ${route}, no element matches ${inv.unmatched.join(', ')}`);
+      await page.waitForTimeout(REREAD_MS);
+      inv.elements = markChanging(inv.elements, (await page.evaluate(inventory, { banners: CONSENT_BANNERS })).elements);
       // the same elements in the server's HTML (JavaScript off), for the front door
       const plain = await noJs.newPage();
       await plain.goto(target, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);

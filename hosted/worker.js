@@ -5,11 +5,12 @@
  *   GET  /api/settings                   what's connected (hosted: the EW session, Claude, GitHub App)
  *   GET  /api/runs                       every run, newest first
  *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite? }
- *   GET  /api/runs/:name                 run.json
+ *   GET  /api/runs/:name                 run.json, with the front door's errors and coverage per page
  *   GET  /api/runs/:name/proposal        proposal.json
  *   PUT  /api/runs/:name/decisions       { id, decision }
  *   GET  /api/runs/:name/screenshots/:n  a page screenshot
- *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config
+ *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config;
+ *                                        then VerifyWorkflow measures each bound page's coverage in a browser
  *   POST /api/runs/:name/pr              { repo?, appDir? }: prepare the app's code changes in a container (PrWorkflow)
  *   POST /api/runs/:name/pr/open         commit them on sc/onboard-<run> as the GitHub App and open the PR
  *   GET  /api/runs/:name/drift           drift.json: what the app changed since the import
@@ -32,6 +33,7 @@ import { frontdoorConfig } from '../core/frontdoor.js';
 import { jpegSize } from '../core/jpeg.js';
 import { ensureFrontdoorHost } from './domain.js';
 import { keepChange, startDrift, takeChange } from './drift.js';
+import { readCoverage, verifyCoverage } from './coverage.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
@@ -136,6 +138,25 @@ export class OnboardWorkflow extends WorkflowEntrypoint {
   }
 }
 
+/** After Apply: each bound page of the front door in a browser; coverage saved, and logged into run.applied.log. */
+export class VerifyWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const { name, host } = event.payload;
+    await step.do('verify', { retries: { limit: 0, delay: '1 second' }, timeout: '10 minutes' }, async () => {
+      const config = await this.env.KV.get(`frontdoor:${host}`, 'json');
+      const lines = await verifyCoverage(host, config?.routes ?? {}, { launch: () => launch(this.env.BROWSER), kv: this.env.KV })
+        .catch((e) => [`coverage: the front door couldn't be checked: ${e.message}`]);
+      const key = `runs/${name}/run.json`;
+      const run = await readJson(this.env.RUNS, key);
+      if (run?.applied) {
+        run.applied.log = [...(run.applied.log ?? []), ...lines];
+        await this.env.RUNS.put(key, JSON.stringify(run, null, 1));
+      }
+      return { lines };
+    });
+  }
+}
+
 async function api(request, env, parts) {
   const [, , name, sub, file] = parts;
   if (parts[1] === 'health') return json({ ok: true, hosted: true, claude: Boolean(env.ANTHROPIC_API_KEY) });
@@ -180,8 +201,13 @@ async function api(request, env, parts) {
     const run = await readJson(env.RUNS, key('run.json'));
     if (!run) return json({ error: 'No such run' }, 404);
     if (run.frontdoor) {
-      run.frontdoorErrors = await frontdoorErrors(env, new URL(run.frontdoor).host).catch((e) => {
+      const host = new URL(run.frontdoor).host;
+      run.frontdoorErrors = await frontdoorErrors(env, host).catch((e) => {
         console.error(`front door errors for ${name}: ${e.message}`);
+        return null;
+      });
+      run.coverage = await readCoverage(env.KV, host).catch((e) => {
+        console.error(`front door coverage for ${name}: ${e.message}`);
         return null;
       });
     }
@@ -385,6 +411,14 @@ async function apply(request, env, name, token) {
   run.frontdoor = ok ? `https://${host}/` : null;
   if (ok) run.status = 'applied';
   await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
+  // the front door's coverage, measured in a browser after this answer (a Workflow: it can take minutes)
+  if (ok) {
+    try {
+      await env.VERIFY.create({ id: `verify-${name}-${Date.now()}`, params: { name, host } });
+    } catch (e) {
+      console.error(`verify ${name}: ${e.message}`);
+    }
+  }
   return json({ dryRun: false, ok, results, warnings, log, frontdoor: run.frontdoor });
 }
 
