@@ -11,6 +11,7 @@ workers_dev = true
 # ones through the Cloudflare API once it has a scoped token)
 routes = [
   { pattern = "onboard-contentful.aemxsc.com", custom_domain = true },
+  { pattern = "onboard-sanity-demo.aemxsc.com", custom_domain = true }, # a second address for a test (Dec 2026)
 ]
 
 [[kv_namespaces]]

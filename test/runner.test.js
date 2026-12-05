@@ -78,4 +78,15 @@ test('front door: editors may frame the page; the rest of the policy is kept', a
   assert.match(csp, /img-src \*/);
   assert.match(csp, /frame-ancestors 'self' https:\/\/da\.live/);
   assert.doesNotMatch(csp, /contentful/);
+  // only default-src: script and connect sources are written out from it, with SC Studio's origins
+  assert.match(csp, /script-src 'self' https:\/\/\*\.aem\.live/);
+  assert.match(csp, /connect-src 'self' https:\/\/\*\.aem\.live/);
+  // an app's own script-src keeps its sources and gains the editors' (NexSanity's policy)
+  const n = new Headers({ 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self' https://*.api.sanity.io; img-src 'self' https://cdn.sanity.io" });
+  allowEditorFraming(n);
+  const c = n.get('Content-Security-Policy');
+  assert.match(c, /script-src 'self' 'unsafe-inline' https:\/\/\*\.aem\.live/);
+  assert.match(c, /connect-src 'self' https:\/\/\*\.api\.sanity\.io https:\/\/\*\.aem\.live/);
+  assert.match(c, /img-src 'self' https:\/\/cdn\.sanity\.io https:\/\/\*\.aem\.live/);
+  assert.equal(c.match(/script-src/g).length, 1);
 });

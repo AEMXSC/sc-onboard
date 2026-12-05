@@ -54,6 +54,7 @@ async function records(site, paths, tier) {
  * (or already the record's value), so a moved layout never gets the wrong content. A hidden node
  * is added after marking so SC Studio's bridge rescans the page.
  */
+const MARK_PATH = '/.sc-frontdoor/mark.js';
 // String.raw: the script's regular expressions keep their backslashes
 const MARK = String.raw`(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
@@ -88,17 +89,32 @@ function keepLinksHere(rewriter, origins, here) {
 // Experience Workspace and SC Studio frame the app to edit it
 const EDITORS = "'self' https://da.live https://*.da.live https://*.aem.live https://*.aem.page";
 
+// what SC Studio's bridge loads and talks to: its script (aem.live), Experience Workspace's APIs and media
+const EDITOR_SOURCES = 'https://*.aem.live https://*.aem.page https://da.live https://*.da.live https://*.adobeaem.workers.dev';
+const OPENED = ['script-src', 'script-src-elem', 'connect-src', 'img-src'];
+
 /**
- * The front door decides who may frame its pages: the editors. The app's own frame-ancestors
- * (often only its old CMS's editor) is replaced; the rest of its Content-Security-Policy is kept.
+ * The front door decides who may frame its pages (the editors) and lets SC Studio's bridge run in
+ * them. The app's own frame-ancestors (often only its old CMS's editor) is replaced; its script,
+ * connect and image sources gain the editors' origins (written out from default-src when the app
+ * only has that); the rest of its Content-Security-Policy is kept as it is.
  */
 export function allowEditorFraming(headers) {
   headers.delete('X-Frame-Options');
   for (const name of ['Content-Security-Policy', 'Content-Security-Policy-Report-Only']) {
     const csp = headers.get(name);
     if (!csp) continue;
-    const kept = csp.split(';').map((d) => d.trim()).filter((d) => d && !/^frame-ancestors\b/i.test(d));
-    headers.set(name, [...kept, `frame-ancestors ${EDITORS}`].join('; '));
+    const directives = csp.split(';').map((d) => d.trim()).filter((d) => d && !/^frame-ancestors\b/i.test(d));
+    const find = (n) => directives.findIndex((d) => d.toLowerCase().split(/\s+/)[0] === n);
+    const fallback = directives[find('default-src')]?.split(/\s+/).slice(1).join(' ');
+    for (const n of OPENED) {
+      const i = find(n);
+      const sources = i >= 0 ? directives[i].split(/\s+/).slice(1) : null;
+      if (sources?.includes('*')) continue;
+      if (i >= 0) directives[i] = `${directives[i]} ${EDITOR_SOURCES}`;
+      else if (fallback != null && !(n === 'script-src-elem')) directives.push(`${n} ${fallback} ${EDITOR_SOURCES}`);
+    }
+    headers.set(name, [...directives, `frame-ancestors ${EDITORS}`].join('; '));
   }
 }
 
@@ -112,6 +128,8 @@ async function proxy(request, target) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
+    if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
     const config = await configFor(url.host, env);
     if (!config) return new Response('This front door has no site yet. Apply an onboarding run in SC Onboard.', { status: 404 });
     const eds = isEds(url.pathname, request.headers.get('Referer'), config.eds);
@@ -160,7 +178,7 @@ export default {
     rewriter = rewriter.on('body', {
       element(body) {
         if (!marks.length) return;
-        body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script>${MARK}</script>`, { html: true });
+        body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_PATH}"></script>`, { html: true });
       },
     });
     res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})`);
