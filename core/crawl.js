@@ -13,6 +13,7 @@
 // with Cloudflare Browser Rendering and R2).
 
 const MAX_ROUTES = 12;
+const IDLE_MS = 8000; // how long to wait for a loaded page to go quiet
 const SETTLE_MS = 800;
 
 /**
@@ -248,9 +249,18 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
         if (!prev.routes.includes(route)) prev.routes.push(route);
         endpoints.set(key, prev);
       });
-      const res = await page.goto(target, { waitUntil: 'networkidle', timeout: 45000 });
+      // loaded, then quiet if it gets quiet: live previews, analytics and sockets keep some apps busy for good
+      let res;
+      try {
+        res = await page.goto(target, { waitUntil: 'load', timeout: 45000 });
+        await page.waitForLoadState('networkidle', { timeout: IDLE_MS }).catch(() => {});
+      } catch (e) {
+        await log(`skip ${route}: ${String(e.message).split('\n')[0]}`);
+        await page.close();
+        continue;
+      }
       if (!res || !res.ok()) {
-        log(`skip ${route}: HTTP ${res?.status() ?? 'no response'}`);
+        await log(`skip ${route}: HTTP ${res?.status() ?? 'no response'}`);
         await page.close();
         continue;
       }

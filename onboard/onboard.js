@@ -179,11 +179,43 @@ async function decide(d, decision) {
   }
 }
 
+const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Claude is reviewing the proposal' };
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+/** While a run works: what it is doing, for how long, each page read so far and the latest page. */
+function liveRun(run) {
+  const read = (run.log ?? []).filter((l) => l.startsWith('read '));
+  const since = Date.parse(run.startedAt) || Date.now();
+  const time = h('span', { class: 'live-time' }, clock(Date.now() - since));
+  const tick = setInterval(() => { if (!time.isConnected) clearInterval(tick); else time.textContent = clock(Date.now() - since); }, 1000);
+  const shot = h('div', { class: 'live-shot' }, h('span', { class: 'note' }, 'The first page shows here once it is read'));
+  if (read.length) {
+    shotUrl(`screenshots/${read.length}.jpg`).then((u) => {
+      shot.replaceChildren(h('img', { src: u, alt: `The last page read: ${read.at(-1).slice(5).split(':')[0]}` }));
+    }).catch(() => {});
+  }
+  return h('div', { class: 'live' },
+    h('div', { class: 'live-head' },
+      h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+      h('div', {},
+        h('p', { class: 'live-now', role: 'status' }, `${DOING[run.step] ?? 'Working'}${run.step === 'crawl' ? ` of ${new URL(run.url).host}` : ''}…`),
+        h('p', { class: 'note' }, time, ` · ${read.length} page${read.length === 1 ? '' : 's'} read · a run usually takes 30 seconds to 2 minutes`))),
+    h('div', { class: 'live-body' },
+      h('ul', { class: 'live-pages' }, ...(read.length ? read.map((l) => {
+        const [route, rest] = l.slice(5).split(': ');
+        return h('li', {}, h('span', { class: 'ok', 'aria-hidden': 'true' }, '✓'), h('code', {}, route), h('span', { class: 'note' }, rest ?? ''));
+      }) : [h('li', { class: 'note' }, 'Opening the first page in a browser…')]),
+        ...(run.log ?? []).filter((l) => !l.startsWith('read ')).slice(-3).map((l) => h('li', { class: 'note' }, l))),
+      shot));
+}
+
 function renderCandidates() {
   const p = state.proposal;
   const box = $('tab-candidates');
   if (!p) {
-    box.replaceChildren(h('p', { class: 'note' }, state.run?.status === 'failed' ? '' : 'The proposal shows here when the run is done.'));
+    const r = state.run;
+    box.replaceChildren(r && (r.running || r.status === 'running') ? liveRun(r)
+      : h('p', { class: 'note' }, r?.status === 'failed' ? '' : 'The proposal shows here when the run is done.'));
     return;
   }
   const kept = p.decisions.filter((d) => d.decision !== 'skip' && d.model);
