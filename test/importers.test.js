@@ -163,7 +163,8 @@ test('rich text: marks, links, lists', () => {
   assert.equal(richTextToHtml(doc), '<h2>A &amp; B</h2><ul><li><p><a href="https://x.test/&quot;"><em>go</em></a></p></li></ul>');
 });
 
-test('dom: a list of 20 two-field items becomes 20 records of a new model, referenced from the list; bindings follow', () => {
+/** A page with a wall of `n` customer logos, each a name and a quote (a section.logos of li.logo items). */
+function logoWall(n) {
   const el = (i, tag, cls, text) => ({
     selector: `main > section.logos > ul > li:nth-of-type(${i + 1}) > ${tag}`, tag, cls, landmark: 'main', kind: 'text', text,
     section: { selector: 'main > section.logos', signature: 'section.logos' },
@@ -171,23 +172,41 @@ test('dom: a list of 20 two-field items becomes 20 records of a new model, refer
     rel: `ul > li > ${tag}`, box: { x: 0, y: i * 40, w: 300, h: 40 },
   });
   const elements = [{ selector: 'main > section.logos > h2', tag: 'h2', cls: 'logos-title', landmark: 'main', kind: 'text', text: 'Trusted by', section: { selector: 'main > section.logos', signature: 'section.logos' }, item: null, rel: 'h2', box: { x: 0, y: 0, w: 300, h: 40 } }];
-  for (let i = 0; i < 20; i += 1) elements.push(el(i, 'h3', 'logo-name', `Company ${i + 1}`), el(i, 'p', 'logo-quote', `Quote number ${i + 1} from a happy customer`));
-  const capture = { url: 'http://x.test/', endpoints: [], routes: [{ route: '/', title: 'Home', screenshot: 'screenshots/1.jpg', elements, rawText: elements.map((e) => e.text).join(' ') }] };
-  const p = importDom(capture, site);
+  for (let i = 0; i < n; i += 1) elements.push(el(i, 'h3', 'logo-name', `Company ${i + 1}`), el(i, 'p', 'logo-quote', `Quote number ${i + 1} from a happy customer`));
+  return { url: 'http://x.test/', endpoints: [], routes: [{ route: '/', title: 'Home', screenshot: 'screenshots/1.jpg', elements, rawText: elements.map((e) => e.text).join(' ') }] };
+}
+
+test('dom: a list of 20 two-field items becomes 20 records of a new model, referenced from the list; bindings follow', () => {
+  const p = importDom(logoWall(20), site);
   assert.deepEqual(validateProposal(p), []);
-  const logos = p.records.filter((r) => r.model === 'logo');
+  const logos = p.records.filter((r) => r.model === 'logo2');
   assert.equal(logos.length, 20);
   assert.deepEqual(logos[0].data, { logoName: 'Company 1', text: 'Quote number 1 from a happy customer' });
   const host = p.records.find((r) => r.data.logos);
   assert.equal(host.data.logos.length, 20);
   assert.deepEqual(host.data.logos[0], { logo: logos[0].path });
-  assert.deepEqual(p.models.find((m) => m.name === host.model).schema.properties.logos.items.properties.logo['x-reference'].schemas, ['logo']);
+  assert.deepEqual(p.models.find((m) => m.name === host.model).schema.properties.logos.items.properties.logo['x-reference'].schemas, ['logo2']);
   const moved = p.bindings.filter((b) => b.path === logos[0].path).map((b) => b.field).sort();
   assert.deepEqual(moved, ['logoName', 'text']);
   assert.ok(!p.bindings.some((b) => b.path === host.path && b.field.startsWith('logos/')), 'no binding left in the list');
-  assert.equal(p.decisions.find((d) => d.model === 'logo').decision, 'model');
+  assert.equal(p.decisions.find((d) => d.model === 'logo2').decision, 'model');
   const fd = frontdoorConfig(p);
   assert.equal(fd.routes['/'].find((b) => b.path === logos[0].path && b.field === 'logoName').label, 'logoName');
+});
+
+test('dom: a split-out model gets its own folder, so renaming it leaves the parent record where it is', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const p = importDom(logoWall(20), site);
+  const host = p.records.find((r) => r.data.logos);
+  const item = p.models.find((m) => m.name !== host.model);
+  assert.notEqual(item.folder, p.models.find((m) => m.name === host.model).folder);
+  const r = applyPatch(p, { models: [{ name: item.name, rename: 'customer-logo' }] });
+  assert.deepEqual(r.applied, [`model ${item.name} → customer-logo`]);
+  assert.ok(r.proposal.records.some((x) => x.path === host.path && x.model === host.model), 'the parent record stays in its folder');
+  assert.equal(r.proposal.records.filter((x) => x.path.startsWith('/shop/customer-logos/')).length, 20);
+  // a rename into another model's folder is refused: "logo" would live in "logos", the parent's folder
+  const back = applyPatch(r.proposal, { models: [{ name: 'customer-logo', rename: 'logo' }] });
+  assert.match(back.ignored.join('\n'), /customer-logo: can't rename to "logo"/);
 });
 
 test('stardust: reads confirmed components and their instances; candidates nobody confirmed are left out', async () => {

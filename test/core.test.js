@@ -362,6 +362,36 @@ test('review in parallel: groups of 12 at most, by page; renames de-duplicated a
   assert.equal(r.costUsd, 2 * (1000 * 3 + 100 * 15) / 1e6);
 });
 
+test('review in parallel: a group that fails is reported; the others are kept and every cost counted', async () => {
+  const { reviewWithApi } = await import('../core/review-api.js');
+  const p = emptyProposal({ url: 'http://x.test/', name: 'x', org: 'o', site: 's', root: '/r' });
+  for (let i = 1; i <= 25; i += 1) {
+    p.models.push({ name: `main${i}`, title: `main${i}`, kind: 'singleton', folder: `main${i}s`, schema: objectSchema({ text: { kind: 'text' } }), fieldSources: {} });
+    p.records.push({ path: `/r/main${i}s/default`, model: `main${i}`, title: 'x', data: { text: `Logo wall ${i}` } });
+    p.decisions.push({ id: `main${i}`, decision: 'singleton', model: `main${i}`, reason: 'x', confidence: 0.75, routes: ['/'], screenshot: `screenshots/${Math.ceil(i / 12)}.jpg` });
+  }
+  const fetchFn = async (url, init) => {
+    const text = JSON.parse(init.body).messages[0].content;
+    if (text.includes('"main1"')) return Response.json({ error: { message: 'rate limited' } }, { status: 429 });
+    if (text.includes('"main13"')) return Response.json({ content: [{ type: 'text', text: 'no tool' }], usage: { input_tokens: 500, output_tokens: 0 } });
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { models: [{ name: 'main25', rename: 'logo' }] } }], usage: { input_tokens: 1000, output_tokens: 100 } });
+  };
+  const r = await reviewWithApi(p, { apiKey: 'k', fetchFn });
+  assert.deepEqual(r.applied, ['model main25 → logo']);
+  assert.match(r.ignored.join('\n'), /Group 1 of 3 wasn't reviewed: .*rate limited/);
+  assert.match(r.ignored.join('\n'), /Group 2 of 3 wasn't reviewed: Claude returned no review/);
+  assert.equal(r.costUsd, (1500 * 3 + 100 * 15) / 1e6, 'the failed group\'s tokens are paid for too');
+  await assert.rejects(reviewWithApi(p, { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'overloaded' } }, { status: 529 }) }), /overloaded/);
+});
+
+test('jpegSize: width and height from a JPEG\'s frame header; null for anything else', async () => {
+  const { jpegSize } = await import('../core/jpeg.js');
+  const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46, 0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x36, 0xB0, 0x05, 0x00, 0x01, 0x01, 0x11, 0x00]);
+  assert.deepEqual(jpegSize(jpeg), { width: 1280, height: 14000 });
+  assert.equal(jpegSize(new Uint8Array([0x89, 0x50, 0x4E, 0x47])), null);
+  assert.equal(jpegSize(jpeg.slice(0, 10)), null);
+});
+
 test('apply in parallel: models first, record chains side by side, index last, progress per write', async () => {
   const { applyAll } = await import('../core/apply.js');
   const p = proposalFromKey();

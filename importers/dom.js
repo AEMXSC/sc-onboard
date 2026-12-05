@@ -416,10 +416,13 @@ function splitLists(p, itemNames) {
 
 /** One list's items → records of a new collection; the list → references to them; bindings follow. */
 function splitList(p, m, f, hint) {
-  const name = unique(!hint || hint === 'item' || hint === m.name ? `${m.name}-item` : hint, new Set(p.models.map((x) => x.name)));
+  const base = !hint || hint === 'item' || hint === m.name ? `${m.name}-item` : hint;
+  const names = new Set(p.models.map((x) => x.name)); const folders = new Set(p.models.map((x) => x.folder));
+  let name = base;
+  for (let i = 2; names.has(name) || folders.has(plural(name)); i += 1) name = `${base}${i}`;
   const folder = plural(name);
-  const ref = camel(name);
-  const list = unique(camel(plural(name)), new Set(Object.keys(m.schema.properties).filter((k) => k !== f)));
+  const ref = camel(base);
+  const list = unique(camel(plural(base)), new Set(Object.keys(m.schema.properties).filter((k) => k !== f)));
   const itemSchema = m.schema.properties[f].items;
   p.models.push({ name, title: titleOf(name), kind: 'collection', folder, schema: { type: 'object', properties: itemSchema.properties }, fieldSources: Object.fromEntries(Object.keys(itemSchema.properties).map((k) => [k, 'dom'])) });
   const rename = (o, v) => Object.fromEntries(Object.entries(o).map(([k, x]) => (k === f ? [list, v ?? x] : [k, x])));
