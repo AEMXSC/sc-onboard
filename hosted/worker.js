@@ -18,6 +18,7 @@ import { launch } from '@cloudflare/playwright';
 import { applyAll, checkExisting, planApply } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
+import { ensureFrontdoorHost } from './domain.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
@@ -169,6 +170,13 @@ async function apply(request, env, name, token) {
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
   if (ok) {
     await env.KV.put(`frontdoor:${host}`, JSON.stringify(frontdoorConfig(proposal)));
+    // the site's own address (DNS name + route to the front door), made once
+    try {
+      const d = await ensureFrontdoorHost(host, env);
+      log.push(...(d.changes ?? [d.skipped]));
+    } catch (e) {
+      log.push(`The address ${host} couldn't be made: ${e.message}`);
+    }
     // the front door as a channel of the site, so SC Studio edits it (add only; backed up first)
     try {
       const ch = await addFrontdoorChannel({ org: proposal.site.org, site: proposal.site.site, url: `https://${host}` }, authed(token));

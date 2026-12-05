@@ -210,7 +210,8 @@ export function nextRoutes(links, origin, known) {
     .filter((u) => u && u.origin === origin && !/\.(png|jpe?g|svg|pdf|zip|json|xml)$/i.test(u.pathname) && !u.pathname.startsWith('/api/'))
     .map((u) => u.pathname.replace(/\/+$/, '') || '/'))]
     .filter((p) => !known.has(p))
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+    // shallow pages first, else in the page's own order: the header's navigation comes before the footer's links
+    .sort((a, b) => a.split('/').length - b.split('/').length);
 }
 
 /**

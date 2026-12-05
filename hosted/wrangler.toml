@@ -3,6 +3,7 @@
 # Claude's API, writes to Experience Workspace with the signed-in author's own token.
 #   npx wrangler deploy
 #   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put CF_API_TOKEN   (zone aemxsc.com only: DNS edit + Workers Routes edit)
 name = "sc-onboard-api"
 main = "worker.js"
 compatibility_date = "2026-11-01"
@@ -29,3 +30,4 @@ class_name = "OnboardWorkflow"
 ORG = "aemxsc"
 CODE_REPO = "aemxsc/sc-onboard-sites"
 FRONTDOOR_DOMAIN = "aemxsc.com"
+CF_ZONE_ID = "21d9d79998e1c05a151ed88fa4575812"

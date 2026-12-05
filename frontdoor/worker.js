@@ -54,16 +54,21 @@ async function records(site, paths, tier) {
  * (or already the record's value), so a moved layout never gets the wrong content. A hidden node
  * is added after marking so SC Studio's bridge rescans the page.
  */
-const MARK = `(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
+// String.raw: the script's regular expressions keep their backslashes
+const MARK = String.raw`(()=>{const v=JSON.parse(document.getElementById('sc-frontdoor').textContent);
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
-const mark=()=>{let changed=false;for(const b of v){const el=document.querySelector(b.dom);if(!el)continue;
+const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
+const found=()=>{const out=[];if(!want.size)return out;for(const el of document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,div,button,blockquote,figcaption,td')){
+if(el.childElementCount>8)continue;const t=n(el.textContent);const b=want.get(t);if(!b||[...el.children].some((c)=>n(c.textContent)===t))continue;out.push([el,b]);}return out;};
+const mark=()=>{let changed=false;const pairs=[...v.filter((b)=>b.dom).map((b)=>[document.querySelector(b.dom),b]),...found()];
+for(const [el,b] of pairs){if(!el)continue;
 const t=n(el.textContent),s=n(b.sample).slice(0,30),val=b.value==null?null:String(b.value);
-const ok=b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));if(!ok)continue;
+const ok=b.text||b.aue==='media'||(s&&t.startsWith(s))||(val!=null&&t===n(val.replace(/<[^>]+>/g,' ')));if(!ok)continue;
 const root=el.parentElement;if(!root)continue;const has=root.getAttribute('data-content-path');if(has&&has!==b.path)continue;
 if(!has){root.setAttribute('data-content-path',b.path);changed=true;}
 if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('data-aue-prop',b.field);el.setAttribute('data-aue-type',b.aue);el.setAttribute('data-aue-label',b.label||b.field);changed=true;}
-if(window.self===window.top&&val!=null&&b.aue){if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
-else if(b.aue==='richtext'){if(el.innerHTML!==val)el.innerHTML=val;}else if(el.textContent!==val)el.textContent=val;}}
+if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
+else if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val)){if(el.innerHTML!==val)el.innerHTML=val;}else if(el.textContent!==val)el.textContent=val;}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>o.disconnect(),15000);})();`;
@@ -145,18 +150,20 @@ export default {
         element(el) {
           if (value == null || !b.aue || typeof value === 'object') return; // enums, prices, links keep the app's formatting
           if (b.aue === 'media') { el.setAttribute('src', String(value)); el.removeAttribute('srcset'); }
-          else if (b.aue === 'richtext') el.setInnerContent(String(value), { html: true });
+          else if (b.aue === 'richtext' || /<[a-z][^>]*>/i.test(String(value))) el.setInnerContent(String(value), { html: true });
           else el.setInnerContent(String(value));
         },
       });
     }
+    // a page the crawl didn't read: records are found in the browser by their exact text
+    if (!bindings.length) marks.push(...(config.known ?? []).map((k) => ({ ...k, top: true, value: null })));
     rewriter = rewriter.on('body', {
       element(body) {
         if (!marks.length) return;
         body.append(`<script type="application/json" id="sc-frontdoor">${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script>${MARK}</script>`, { html: true });
       },
     });
-    res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length} bindings; ${Object.keys(data).length} records (${tier})`);
+    res.headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})`);
     res.headers.set('Cache-Control', 'no-store');
     res.headers.delete('Content-Length');
     return rewriter.transform(res);
