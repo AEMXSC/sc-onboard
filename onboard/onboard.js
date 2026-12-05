@@ -359,7 +359,9 @@ function renderSettings() {
   const c = st.status;
   const row = (on, text) => h('li', {}, h('span', { class: `dot${on ? ' on' : ''}` }), text);
   $('connections').replaceChildren(
-    row(c.github.connected, c.github.connected ? `GitHub: connected as ${c.github.login ?? 'you'} (this computer's gh sign-in)${c.github.customToken ? ', custom token set' : ''}` : 'GitHub: not connected. On this computer, run: gh auth login'),
+    c.github.app
+      ? row(c.github.connected, h('span', {}, `GitHub: the ${c.github.app} App, on ${c.github.repos.join(', ') || 'no repositories yet'}. `, h('a', { href: c.github.install, target: '_blank', rel: 'noopener' }, 'Add a repository')))
+      : row(c.github.connected, c.github.connected ? `GitHub: connected as ${c.github.login ?? 'you'} (this computer's gh sign-in)${c.github.customToken ? ', custom token set' : ''}` : c.github.note ?? 'GitHub: not connected. On this computer, run: gh auth login'),
     row(Boolean(c.ew.local?.saved || c.ew.customToken || state.token), state.token ? 'Experience Workspace: your session here' : c.ew.local?.saved ? `Experience Workspace: signed in on this computer${c.ew.local.expires ? ` until ${new Date(c.ew.local.expires).toLocaleString()}` : ''}` : 'Experience Workspace: not signed in. Run: npx github:adobe-rnd/da-auth-helper token'),
     row(c.claude.available, c.claude.available ? `Claude Code: ${c.claude.version}` : 'Claude Code: not installed (the review and the code changes need it)'),
     row(c.aem.token, c.aem.token ? 'AEM token: set (for AEM Assets)' : 'AEM token: not set (only needed for AEM Assets)'),

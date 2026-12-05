@@ -49,3 +49,14 @@ test('ensureFrontdoorHost adds the DNS name and route once, and skips without a 
   assert.deepEqual(again.changes, []);
   assert.ok(calls.every((c) => c.includes('/zones/z/')));
 });
+
+test('appJwt: a GitHub-style PKCS#1 key signs an RS256 JWT that verifies', async () => {
+  const { generateKeyPairSync, createVerify } = await import('node:crypto');
+  const { appJwt } = await import('../hosted/github.js');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const jwt = await appJwt(42, privateKey, 1000);
+  const [h, p, s] = jwt.split('.');
+  assert.deepEqual(JSON.parse(Buffer.from(p, 'base64url')), { iat: 940, exp: 1540, iss: '42' });
+  assert.equal(JSON.parse(Buffer.from(h, 'base64url')).alg, 'RS256');
+  assert.ok(createVerify('RSA-SHA256').update(`${h}.${p}`).verify(publicKey, Buffer.from(s, 'base64url')));
+});

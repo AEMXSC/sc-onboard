@@ -19,6 +19,7 @@ import { applyAll, checkExisting, planApply } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { ensureFrontdoorHost } from './domain.js';
+import { githubStatus } from './github.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
@@ -75,7 +76,7 @@ async function api(request, env, parts) {
       permissions: { write: true, git: false },
       defaults: { site: '', helix6: true, codeRepo: env.CODE_REPO, aemRepo: '' },
       status: {
-        github: { connected: false, login: null, note: 'The GitHub App is next; until then the PR step runs on your computer (sc-onboard pr).' },
+        github: await githubStatus(env).catch((e) => ({ connected: false, note: `GitHub: ${e.message}` })),
         ew: { session: true },
         claude: { available: Boolean(env.ANTHROPIC_API_KEY), version: 'Claude API' },
         aem: { token: false },
