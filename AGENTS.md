@@ -12,7 +12,11 @@ found (`core/proposal.js` documents its shape).
 
 ## Working on the code
 
-- `npm test` runs every unit test (`node --test`). Keep it green.
+- `npm test` runs every unit test (`node --test`). Keep it green. It includes `test/scores.test.js`:
+  the importer must score 100% on the test app in all three content modes, from saved crawls in
+  `test/fixtures/captures/` (no browser needed).
+- Tasks written for a coding agent are in [docs/tasks/](docs/tasks/README.md), one per pull request.
+  You can't deploy: a maintainer runs `npx wrangler deploy` in `hosted/` and `frontdoor/` after review.
 - `core/` must stay isomorphic (no Node APIs): the Onboard screen imports it in the browser.
 - Deterministic work goes in `importers/` and `core/`; judgment goes to Claude (`runner/refine.mjs`), and its answer is checked by `core/refine.js` before it touches a proposal.
 - New source? Write `importers/<name>.js` that returns a proposal (`emptyProposal`), add a fixture test in `test/importers.test.js`, and let `core/merge.js` add the crawl's bindings.

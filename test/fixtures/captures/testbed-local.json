@@ -1,0 +1,2612 @@
+{
+ "version": 1,
+ "url": "http://localhost:3200/",
+ "capturedAt": "2026-12-05T03:29:24.423Z",
+ "routes": [
+  {
+   "route": "/",
+   "title": "Ridgeline Supply Co.",
+   "screenshot": "screenshots/1.png",
+   "elements": [
+    {
+     "selector": "header > a.logo",
+     "tag": "a",
+     "cls": "logo",
+     "landmark": "header",
+     "section": {
+      "selector": "header",
+      "signature": "header.site-header"
+     },
+     "item": null,
+     "rel": "a.logo",
+     "box": {
+      "x": 24,
+      "y": 14,
+      "w": 159,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co.",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(1)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 0,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(1)",
+     "box": {
+      "x": 1057,
+      "y": 15,
+      "w": 34,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Shop",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(2)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 1,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(2)",
+     "box": {
+      "x": 1111,
+      "y": 15,
+      "w": 72,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Field notes",
+     "href": "http://localhost:3200/blog"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(3)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 2,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(3)",
+     "box": {
+      "x": 1203,
+      "y": 15,
+      "w": 53,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Delivery",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > aside.promo > span",
+     "tag": "span",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > aside.promo",
+      "signature": "aside.promo.promo-info"
+     },
+     "item": null,
+     "rel": "span",
+     "box": {
+      "x": 432,
+      "y": 79,
+      "w": 327,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Free delivery on orders over $75 through May 31."
+    },
+    {
+     "selector": "main > aside.promo > a",
+     "tag": "a",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > aside.promo",
+      "signature": "aside.promo.promo-info"
+     },
+     "item": null,
+     "rel": "a",
+     "box": {
+      "x": 775,
+      "y": 79,
+      "w": 73,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "See details",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > section.hero > img",
+     "tag": "img",
+     "cls": "hero-image",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.hero",
+      "signature": "section.hero"
+     },
+     "item": null,
+     "rel": "img",
+     "box": {
+      "x": 96,
+      "y": 128,
+      "w": 1088,
+      "h": 420
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-hero/1600/700",
+     "alt": "A red barn at the edge of a green pasture at sunrise"
+    },
+    {
+     "selector": "main > section.hero > div.hero-copy > p.eyebrow",
+     "tag": "p",
+     "cls": "eyebrow",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.hero",
+      "signature": "section.hero"
+     },
+     "item": null,
+     "rel": "div.hero-copy > p.eyebrow",
+     "box": {
+      "x": 136,
+      "y": 241,
+      "w": 560,
+      "h": 20
+     },
+     "kind": "text",
+     "text": "Spring on the land"
+    },
+    {
+     "selector": "main > section.hero > div.hero-copy > h1",
+     "tag": "h1",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.hero",
+      "signature": "section.hero"
+     },
+     "item": null,
+     "rel": "div.hero-copy > h1",
+     "box": {
+      "x": 136,
+      "y": 268,
+      "w": 560,
+      "h": 109
+     },
+     "kind": "text",
+     "text": "Built for the work you actually do"
+    },
+    {
+     "selector": "main > section.hero > div.hero-copy > p.subhead",
+     "tag": "p",
+     "cls": "subhead",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.hero",
+      "signature": "section.hero"
+     },
+     "item": null,
+     "rel": "div.hero-copy > p.subhead",
+     "box": {
+      "x": 136,
+      "y": 386,
+      "w": 560,
+      "h": 54
+     },
+     "kind": "text",
+     "text": "Fencing, feed, tools and garden gear that hold up season after season. Picked by people who use it."
+    },
+    {
+     "selector": "main > section.hero > div.hero-copy > a.button",
+     "tag": "a",
+     "cls": "button",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.hero",
+      "signature": "section.hero"
+     },
+     "item": null,
+     "rel": "div.hero-copy > a.button",
+     "box": {
+      "x": 136,
+      "y": 460,
+      "w": 201,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Shop spring essentials",
+     "href": "https://ridgeline.example/shop/spring"
+    },
+    {
+     "selector": "main > section.products > h2",
+     "tag": "h2",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": null,
+     "rel": "h2",
+     "box": {
+      "x": 96,
+      "y": 588,
+      "w": 1088,
+      "h": 36
+     },
+     "kind": "text",
+     "text": "Spring essentials"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(1) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 0,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(1) > a > img",
+     "box": {
+      "x": 97,
+      "y": 641,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-bed/640/480",
+     "alt": "Cedar Raised Garden Bed",
+     "href": "https://ridgeline.example/shop/cedar-raised-bed"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(1) > a > span.badge",
+     "tag": "span",
+     "cls": "badge badge-bestseller",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 0,
+      "rel": "a > span.badge"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(1) > a > span.badge",
+     "box": {
+      "x": 107,
+      "y": 651,
+      "w": 73,
+      "h": 22
+     },
+     "kind": "text",
+     "text": "Best seller",
+     "href": "https://ridgeline.example/shop/cedar-raised-bed"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(1) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 0,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(1) > a > h3",
+     "box": {
+      "x": 111,
+      "y": 844,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Cedar Raised Garden Bed",
+     "href": "https://ridgeline.example/shop/cedar-raised-bed"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(1) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 0,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(1) > a > p.price",
+     "box": {
+      "x": 111,
+      "y": 872,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$149.99",
+     "href": "https://ridgeline.example/shop/cedar-raised-bed"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(2) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 1,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(2) > a > img",
+     "box": {
+      "x": 374,
+      "y": 641,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-chest/640/480",
+     "alt": "Steel Rolling Tool Chest",
+     "href": "https://ridgeline.example/shop/steel-tool-chest"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(2) > a > span.badge",
+     "tag": "span",
+     "cls": "badge badge-new",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 1,
+      "rel": "a > span.badge"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(2) > a > span.badge",
+     "box": {
+      "x": 384,
+      "y": 651,
+      "w": 42,
+      "h": 22
+     },
+     "kind": "text",
+     "text": "New",
+     "href": "https://ridgeline.example/shop/steel-tool-chest"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(2) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 1,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(2) > a > h3",
+     "box": {
+      "x": 388,
+      "y": 844,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Steel Rolling Tool Chest",
+     "href": "https://ridgeline.example/shop/steel-tool-chest"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(2) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 1,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(2) > a > p.price",
+     "box": {
+      "x": 388,
+      "y": 872,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$329.00",
+     "href": "https://ridgeline.example/shop/steel-tool-chest"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(3) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 2,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(3) > a > img",
+     "box": {
+      "x": 651,
+      "y": 641,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-feeder/640/480",
+     "alt": "Galvanized Poultry Feeder",
+     "href": "https://ridgeline.example/shop/poultry-feeder"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(3) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 2,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(3) > a > h3",
+     "box": {
+      "x": 665,
+      "y": 844,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Galvanized Poultry Feeder",
+     "href": "https://ridgeline.example/shop/poultry-feeder"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(3) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 2,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(3) > a > p.price",
+     "box": {
+      "x": 665,
+      "y": 872,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$39.50",
+     "href": "https://ridgeline.example/shop/poultry-feeder"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(4) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 3,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(4) > a > img",
+     "box": {
+      "x": 928,
+      "y": 641,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-boots/640/480",
+     "alt": "Waterproof Ranch Work Boots",
+     "href": "https://ridgeline.example/shop/work-boots"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(4) > a > span.badge",
+     "tag": "span",
+     "cls": "badge badge-sale",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 3,
+      "rel": "a > span.badge"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(4) > a > span.badge",
+     "box": {
+      "x": 938,
+      "y": 651,
+      "w": 39,
+      "h": 22
+     },
+     "kind": "text",
+     "text": "Sale",
+     "href": "https://ridgeline.example/shop/work-boots"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(4) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 3,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(4) > a > h3",
+     "box": {
+      "x": 942,
+      "y": 844,
+      "w": 227,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Waterproof Ranch Work Boots",
+     "href": "https://ridgeline.example/shop/work-boots"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(4) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 3,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(4) > a > p.price",
+     "box": {
+      "x": 942,
+      "y": 896,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$119.00",
+     "href": "https://ridgeline.example/shop/work-boots"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(5) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 4,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(5) > a > img",
+     "box": {
+      "x": 97,
+      "y": 956,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-driver/640/480",
+     "alt": "Heavy-Duty Fence Post Driver",
+     "href": "https://ridgeline.example/shop/fence-post-driver"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(5) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 4,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(5) > a > h3",
+     "box": {
+      "x": 111,
+      "y": 1159,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Heavy-Duty Fence Post Driver",
+     "href": "https://ridgeline.example/shop/fence-post-driver"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(5) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 4,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(5) > a > p.price",
+     "box": {
+      "x": 111,
+      "y": 1187,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$64.99",
+     "href": "https://ridgeline.example/shop/fence-post-driver"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(6) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 5,
+      "rel": "a > img"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(6) > a > img",
+     "box": {
+      "x": 374,
+      "y": 956,
+      "w": 255,
+      "h": 191
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-light/640/480",
+     "alt": "Dusk-to-Dawn LED Barn Light",
+     "href": "https://ridgeline.example/shop/led-barn-light"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(6) > a > span.badge",
+     "tag": "span",
+     "cls": "badge badge-new",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 5,
+      "rel": "a > span.badge"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(6) > a > span.badge",
+     "box": {
+      "x": 384,
+      "y": 966,
+      "w": 42,
+      "h": 22
+     },
+     "kind": "text",
+     "text": "New",
+     "href": "https://ridgeline.example/shop/led-barn-light"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(6) > a > h3",
+     "tag": "h3",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 5,
+      "rel": "a > h3"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(6) > a > h3",
+     "box": {
+      "x": 388,
+      "y": 1159,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Dusk-to-Dawn LED Barn Light",
+     "href": "https://ridgeline.example/shop/led-barn-light"
+    },
+    {
+     "selector": "main > section.products > ul.product-grid > li:nth-of-type(6) > a > p.price",
+     "tag": "p",
+     "cls": "price",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.products",
+      "signature": "section.products"
+     },
+     "item": {
+      "container": "main > section.products > ul.product-grid",
+      "signature": "li.product-card",
+      "index": 5,
+      "rel": "a > p.price"
+     },
+     "rel": "ul.product-grid > li:nth-of-type(6) > a > p.price",
+     "box": {
+      "x": 388,
+      "y": 1187,
+      "w": 227,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "$89.00",
+     "href": "https://ridgeline.example/shop/led-barn-light"
+    },
+    {
+     "selector": "main > section.faq > h2",
+     "tag": "h2",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": null,
+     "rel": "h2",
+     "box": {
+      "x": 96,
+      "y": 1266,
+      "w": 1088,
+      "h": 36
+     },
+     "kind": "text",
+     "text": "Questions we hear a lot"
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(1) > summary",
+     "tag": "summary",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 0,
+      "rel": "summary"
+     },
+     "rel": "details:nth-of-type(1) > summary",
+     "box": {
+      "x": 96,
+      "y": 1330,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Do you deliver to rural routes?"
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(1) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 0,
+      "rel": "p"
+     },
+     "rel": "details:nth-of-type(1) > p",
+     "box": {
+      "x": 96,
+      "y": 1362,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Yes. We deliver to every rural route and PO box in the lower 48, usually within five business days."
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(2) > summary",
+     "tag": "summary",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 1,
+      "rel": "summary"
+     },
+     "rel": "details:nth-of-type(2) > summary",
+     "box": {
+      "x": 96,
+      "y": 1379,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Can I return something I already used?"
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(2) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 1,
+      "rel": "p"
+     },
+     "rel": "details:nth-of-type(2) > p",
+     "box": {
+      "x": 96,
+      "y": 1411,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "If it failed doing the job it was sold for, bring it back within a year and we will replace it."
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(3) > summary",
+     "tag": "summary",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 2,
+      "rel": "summary"
+     },
+     "rel": "details:nth-of-type(3) > summary",
+     "box": {
+      "x": 96,
+      "y": 1428,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Do you price match?"
+    },
+    {
+     "selector": "main > section.faq > details:nth-of-type(3) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.faq",
+      "signature": "section.faq"
+     },
+     "item": {
+      "container": "main > section.faq",
+      "signature": "details.",
+      "index": 2,
+      "rel": "p"
+     },
+     "rel": "details:nth-of-type(3) > p",
+     "box": {
+      "x": 96,
+      "y": 1460,
+      "w": 1088,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "We match any local farm store on the same item. Show us the price at checkout."
+    },
+    {
+     "selector": "footer > p:nth-of-type(1)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(1)",
+     "box": {
+      "x": 24,
+      "y": 1600,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID"
+    },
+    {
+     "selector": "footer > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "store-hours",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(2)",
+     "box": {
+      "x": 24,
+      "y": 1635,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Open today 7am–9pm"
+    },
+    {
+     "selector": "footer > p.fine",
+     "tag": "p",
+     "cls": "fine",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p.fine",
+     "box": {
+      "x": 24,
+      "y": 1670,
+      "w": 1232,
+      "h": 18
+     },
+     "kind": "text",
+     "text": "© 2026 Ridgeline Supply Co. A fictional store for testing."
+    }
+   ],
+   "sc": {
+    "site": null,
+    "bridge": false,
+    "records": [],
+    "fields": 0
+   },
+   "rawText": "Ridgeline Supply Co. Ridgeline Supply Co. Shop Field notes Delivery Free delivery on orders over $75 through May 31. See details A red barn at the edge of a green pasture at sunrise Spring on the land Built for the work you actually do Fencing, feed, tools and garden gear that hold up season after season. Picked by people who use it. Shop spring essentials Loading products… Questions we hear a lot Do you deliver to rural routes? Yes. We deliver to every rural route and PO box in the lower 48, usually within five business days. Can I return something I already used? If it failed doing the job it was sold for, bring it back within a year and we will replace it. Do you price match? We match any local farm store on the same item. Show us the price at checkout. Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID Checking today’s hours… © 2026 Ridgeline Supply Co. A fictional store for testing."
+  },
+  {
+   "route": "/blog",
+   "title": "Ridgeline Supply Co.",
+   "screenshot": "screenshots/2.png",
+   "elements": [
+    {
+     "selector": "header > a.logo",
+     "tag": "a",
+     "cls": "logo",
+     "landmark": "header",
+     "section": {
+      "selector": "header",
+      "signature": "header.site-header"
+     },
+     "item": null,
+     "rel": "a.logo",
+     "box": {
+      "x": 24,
+      "y": 14,
+      "w": 159,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co.",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(1)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 0,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(1)",
+     "box": {
+      "x": 1057,
+      "y": 15,
+      "w": 34,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Shop",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(2)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 1,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(2)",
+     "box": {
+      "x": 1111,
+      "y": 15,
+      "w": 72,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Field notes",
+     "href": "http://localhost:3200/blog"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(3)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 2,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(3)",
+     "box": {
+      "x": 1203,
+      "y": 15,
+      "w": 53,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Delivery",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > aside.promo > span",
+     "tag": "span",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > aside.promo",
+      "signature": "aside.promo.promo-info"
+     },
+     "item": null,
+     "rel": "span",
+     "box": {
+      "x": 432,
+      "y": 79,
+      "w": 327,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Free delivery on orders over $75 through May 31."
+    },
+    {
+     "selector": "main > aside.promo > a",
+     "tag": "a",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > aside.promo",
+      "signature": "aside.promo.promo-info"
+     },
+     "item": null,
+     "rel": "a",
+     "box": {
+      "x": 775,
+      "y": 79,
+      "w": 73,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "See details",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > section.blog > h1",
+     "tag": "h1",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog",
+      "signature": "section.blog"
+     },
+     "item": null,
+     "rel": "h1",
+     "box": {
+      "x": 96,
+      "y": 144,
+      "w": 1088,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Field notes"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(1) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(1)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 0,
+      "rel": "a > img"
+     },
+     "rel": "a > img",
+     "box": {
+      "x": 97,
+      "y": 209,
+      "w": 345,
+      "h": 172
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post1/1200/600",
+     "alt": "",
+     "href": "http://localhost:3200/blog/raised-beds-first-season"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(1) > a > h2",
+     "tag": "h2",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(1)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 0,
+      "rel": "a > h2"
+     },
+     "rel": "a > h2",
+     "box": {
+      "x": 113,
+      "y": 393,
+      "w": 313,
+      "h": 60
+     },
+     "kind": "text",
+     "text": "Your First Season with Raised Beds",
+     "href": "http://localhost:3200/blog/raised-beds-first-season"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(1) > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(1)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 0,
+      "rel": "time"
+     },
+     "rel": "time",
+     "box": {
+      "x": 113,
+      "y": 457,
+      "w": 313,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "March 14, 2026",
+     "datetime": "2026-03-14"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(1) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(1)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 0,
+      "rel": "p"
+     },
+     "rel": "p",
+     "box": {
+      "x": 113,
+      "y": 481,
+      "w": 313,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Soil mix, spacing and what to plant first, from someone who got it wrong twice."
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(2) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(2)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 1,
+      "rel": "a > img"
+     },
+     "rel": "a > img",
+     "box": {
+      "x": 468,
+      "y": 209,
+      "w": 345,
+      "h": 172
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post2/1200/600",
+     "alt": "",
+     "href": "http://localhost:3200/blog/fence-repair-checklist"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(2) > a > h2",
+     "tag": "h2",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(2)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 1,
+      "rel": "a > h2"
+     },
+     "rel": "a > h2",
+     "box": {
+      "x": 484,
+      "y": 393,
+      "w": 313,
+      "h": 60
+     },
+     "kind": "text",
+     "text": "The Spring Fence Repair Checklist",
+     "href": "http://localhost:3200/blog/fence-repair-checklist"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(2) > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(2)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 1,
+      "rel": "time"
+     },
+     "rel": "time",
+     "box": {
+      "x": 484,
+      "y": 457,
+      "w": 313,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "April 2, 2026",
+     "datetime": "2026-04-02"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(2) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(2)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 1,
+      "rel": "p"
+     },
+     "rel": "p",
+     "box": {
+      "x": 484,
+      "y": 481,
+      "w": 313,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Walk the line before the herd does. Eight things to check after a hard winter."
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(3) > a > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(3)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 2,
+      "rel": "a > img"
+     },
+     "rel": "a > img",
+     "box": {
+      "x": 838,
+      "y": 209,
+      "w": 345,
+      "h": 172
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post3/1200/600",
+     "alt": "",
+     "href": "http://localhost:3200/blog/backyard-flock-basics"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(3) > a > h2",
+     "tag": "h2",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(3)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 2,
+      "rel": "a > h2"
+     },
+     "rel": "a > h2",
+     "box": {
+      "x": 854,
+      "y": 393,
+      "w": 313,
+      "h": 30
+     },
+     "kind": "text",
+     "text": "Backyard Flock Basics",
+     "href": "http://localhost:3200/blog/backyard-flock-basics"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(3) > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(3)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 2,
+      "rel": "time"
+     },
+     "rel": "time",
+     "box": {
+      "x": 854,
+      "y": 427,
+      "w": 313,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "May 20, 2026",
+     "datetime": "2026-05-20"
+    },
+    {
+     "selector": "main > section.blog > div.post-list > article:nth-of-type(3) > p",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > section.blog > div.post-list > article:nth-of-type(3)",
+      "signature": "article.post-card"
+     },
+     "item": {
+      "container": "main > section.blog > div.post-list",
+      "signature": "article.post-card",
+      "index": 2,
+      "rel": "p"
+     },
+     "rel": "p",
+     "box": {
+      "x": 854,
+      "y": 451,
+      "w": 313,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Coop size, feed and the one mistake every new keeper makes with water."
+    },
+    {
+     "selector": "footer > p:nth-of-type(1)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(1)",
+     "box": {
+      "x": 24,
+      "y": 681,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID"
+    },
+    {
+     "selector": "footer > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "store-hours",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(2)",
+     "box": {
+      "x": 24,
+      "y": 716,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Open today 7am–9pm"
+    },
+    {
+     "selector": "footer > p.fine",
+     "tag": "p",
+     "cls": "fine",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p.fine",
+     "box": {
+      "x": 24,
+      "y": 751,
+      "w": 1232,
+      "h": 18
+     },
+     "kind": "text",
+     "text": "© 2026 Ridgeline Supply Co. A fictional store for testing."
+    }
+   ],
+   "sc": {
+    "site": null,
+    "bridge": false,
+    "records": [],
+    "fields": 0
+   },
+   "rawText": "Ridgeline Supply Co. Ridgeline Supply Co. Shop Field notes Delivery Free delivery on orders over $75 through May 31. See details Field notes Your First Season with Raised Beds March 14, 2026 Soil mix, spacing and what to plant first, from someone who got it wrong twice. The Spring Fence Repair Checklist April 2, 2026 Walk the line before the herd does. Eight things to check after a hard winter. Backyard Flock Basics May 20, 2026 Coop size, feed and the one mistake every new keeper makes with water. Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID Checking today’s hours… © 2026 Ridgeline Supply Co. A fictional store for testing."
+  },
+  {
+   "route": "/blog/backyard-flock-basics",
+   "title": "Ridgeline Supply Co.",
+   "screenshot": "screenshots/3.png",
+   "elements": [
+    {
+     "selector": "header > a.logo",
+     "tag": "a",
+     "cls": "logo",
+     "landmark": "header",
+     "section": {
+      "selector": "header",
+      "signature": "header.site-header"
+     },
+     "item": null,
+     "rel": "a.logo",
+     "box": {
+      "x": 24,
+      "y": 14,
+      "w": 159,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co.",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(1)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 0,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(1)",
+     "box": {
+      "x": 1057,
+      "y": 15,
+      "w": 34,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Shop",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(2)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 1,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(2)",
+     "box": {
+      "x": 1111,
+      "y": 15,
+      "w": 72,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Field notes",
+     "href": "http://localhost:3200/blog"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(3)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 2,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(3)",
+     "box": {
+      "x": 1203,
+      "y": 15,
+      "w": 53,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Delivery",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > article.post > img.lead",
+     "tag": "img",
+     "cls": "lead",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "img.lead",
+     "box": {
+      "x": 280,
+      "y": 77,
+      "w": 720,
+      "h": 360
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post3/1200/600",
+     "alt": ""
+    },
+    {
+     "selector": "main > article.post > h1",
+     "tag": "h1",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "h1",
+     "box": {
+      "x": 280,
+      "y": 457,
+      "w": 720,
+      "h": 60
+     },
+     "kind": "text",
+     "text": "Backyard Flock Basics"
+    },
+    {
+     "selector": "main > article.post > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "time",
+     "box": {
+      "x": 280,
+      "y": 522,
+      "w": 94,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "May 20, 2026",
+     "datetime": "2026-05-20"
+    },
+    {
+     "selector": "main > article.post > div.body",
+     "tag": "div",
+     "cls": "body",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "div.body",
+     "box": {
+      "x": 280,
+      "y": 563,
+      "w": 720,
+      "h": 72
+     },
+     "kind": "rich",
+     "html": "<p>Give each bird at least <strong>four square feet</strong> inside the coop. Crowded hens peck.</p><p>Water freezes before feed does. Plan for it before the first cold snap.</p>",
+     "text": "Give each bird at least four square feet inside the coop. Crowded hens peck.Water freezes before feed does. Plan for it before the first cold snap."
+    },
+    {
+     "selector": "main > article.post > aside.author > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "img",
+     "box": {
+      "x": 297,
+      "y": 688,
+      "w": 64,
+      "h": 64
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-maya/160/160",
+     "alt": "Maya Okafor"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p.author-name",
+     "tag": "p",
+     "cls": "author-name",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p.author-name",
+     "box": {
+      "x": 377,
+      "y": 684,
+      "w": 606,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Maya Okafor"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p:nth-of-type(2)",
+     "box": {
+      "x": 377,
+      "y": 708,
+      "w": 606,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Maya runs a two-acre market garden outside Boise and writes about growing more with less."
+    },
+    {
+     "selector": "footer > p:nth-of-type(1)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(1)",
+     "box": {
+      "x": 24,
+      "y": 908,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID"
+    },
+    {
+     "selector": "footer > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "store-hours",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(2)",
+     "box": {
+      "x": 24,
+      "y": 943,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Open today 7am–9pm"
+    },
+    {
+     "selector": "footer > p.fine",
+     "tag": "p",
+     "cls": "fine",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p.fine",
+     "box": {
+      "x": 24,
+      "y": 978,
+      "w": 1232,
+      "h": 18
+     },
+     "kind": "text",
+     "text": "© 2026 Ridgeline Supply Co. A fictional store for testing."
+    }
+   ],
+   "sc": {
+    "site": null,
+    "bridge": false,
+    "records": [],
+    "fields": 0
+   },
+   "rawText": "Ridgeline Supply Co. Ridgeline Supply Co. Shop Field notes Delivery Backyard Flock Basics May 20, 2026 Give each bird at least four square feet inside the coop. Crowded hens peck. Water freezes before feed does. Plan for it before the first cold snap. Maya Okafor Maya Okafor Maya runs a two-acre market garden outside Boise and writes about growing more with less. Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID Checking today’s hours… © 2026 Ridgeline Supply Co. A fictional store for testing."
+  },
+  {
+   "route": "/blog/fence-repair-checklist",
+   "title": "Ridgeline Supply Co.",
+   "screenshot": "screenshots/4.png",
+   "elements": [
+    {
+     "selector": "header > a.logo",
+     "tag": "a",
+     "cls": "logo",
+     "landmark": "header",
+     "section": {
+      "selector": "header",
+      "signature": "header.site-header"
+     },
+     "item": null,
+     "rel": "a.logo",
+     "box": {
+      "x": 24,
+      "y": 14,
+      "w": 159,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co.",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(1)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 0,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(1)",
+     "box": {
+      "x": 1057,
+      "y": 15,
+      "w": 34,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Shop",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(2)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 1,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(2)",
+     "box": {
+      "x": 1111,
+      "y": 15,
+      "w": 72,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Field notes",
+     "href": "http://localhost:3200/blog"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(3)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 2,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(3)",
+     "box": {
+      "x": 1203,
+      "y": 15,
+      "w": 53,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Delivery",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > article.post > img.lead",
+     "tag": "img",
+     "cls": "lead",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "img.lead",
+     "box": {
+      "x": 280,
+      "y": 77,
+      "w": 720,
+      "h": 360
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post2/1200/600",
+     "alt": ""
+    },
+    {
+     "selector": "main > article.post > h1",
+     "tag": "h1",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "h1",
+     "box": {
+      "x": 280,
+      "y": 457,
+      "w": 720,
+      "h": 60
+     },
+     "kind": "text",
+     "text": "The Spring Fence Repair Checklist"
+    },
+    {
+     "selector": "main > article.post > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "time",
+     "box": {
+      "x": 280,
+      "y": 522,
+      "w": 88,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "April 2, 2026",
+     "datetime": "2026-04-02"
+    },
+    {
+     "selector": "main > article.post > div.body",
+     "tag": "div",
+     "cls": "body",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "div.body",
+     "box": {
+      "x": 280,
+      "y": 563,
+      "w": 720,
+      "h": 99
+     },
+     "kind": "rich",
+     "html": "<p>Frost heave loosens posts every winter. Walk the whole line and push on every post: <em>if it moves, reset it</em>.</p><p>Check tension on high-tensile wire last, after the posts are solid.</p>",
+     "text": "Frost heave loosens posts every winter. Walk the whole line and push on every post: if it moves, reset it.Check tension on high-tensile wire last, after the posts are solid."
+    },
+    {
+     "selector": "main > article.post > aside.author > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "img",
+     "box": {
+      "x": 297,
+      "y": 711,
+      "w": 64,
+      "h": 64
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-dale/160/160",
+     "alt": "Dale Brennan"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p.author-name",
+     "tag": "p",
+     "cls": "author-name",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p.author-name",
+     "box": {
+      "x": 377,
+      "y": 719,
+      "w": 595,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Dale Brennan"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p:nth-of-type(2)",
+     "box": {
+      "x": 377,
+      "y": 743,
+      "w": 595,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Dale has fixed fences, tractors and barn doors for thirty years. He likes tools that last."
+    },
+    {
+     "selector": "footer > p:nth-of-type(1)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(1)",
+     "box": {
+      "x": 24,
+      "y": 927,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID"
+    },
+    {
+     "selector": "footer > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "store-hours",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(2)",
+     "box": {
+      "x": 24,
+      "y": 962,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Open today 7am–9pm"
+    },
+    {
+     "selector": "footer > p.fine",
+     "tag": "p",
+     "cls": "fine",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p.fine",
+     "box": {
+      "x": 24,
+      "y": 997,
+      "w": 1232,
+      "h": 18
+     },
+     "kind": "text",
+     "text": "© 2026 Ridgeline Supply Co. A fictional store for testing."
+    }
+   ],
+   "sc": {
+    "site": null,
+    "bridge": false,
+    "records": [],
+    "fields": 0
+   },
+   "rawText": "Ridgeline Supply Co. Ridgeline Supply Co. Shop Field notes Delivery The Spring Fence Repair Checklist April 2, 2026 Frost heave loosens posts every winter. Walk the whole line and push on every post: if it moves, reset it . Check tension on high-tensile wire last, after the posts are solid. Dale Brennan Dale Brennan Dale has fixed fences, tractors and barn doors for thirty years. He likes tools that last. Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID Checking today’s hours… © 2026 Ridgeline Supply Co. A fictional store for testing."
+  },
+  {
+   "route": "/blog/raised-beds-first-season",
+   "title": "Ridgeline Supply Co.",
+   "screenshot": "screenshots/5.png",
+   "elements": [
+    {
+     "selector": "header > a.logo",
+     "tag": "a",
+     "cls": "logo",
+     "landmark": "header",
+     "section": {
+      "selector": "header",
+      "signature": "header.site-header"
+     },
+     "item": null,
+     "rel": "a.logo",
+     "box": {
+      "x": 24,
+      "y": 14,
+      "w": 159,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co.",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(1)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 0,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(1)",
+     "box": {
+      "x": 1057,
+      "y": 15,
+      "w": 34,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Shop",
+     "href": "http://localhost:3200/"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(2)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 1,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(2)",
+     "box": {
+      "x": 1111,
+      "y": 15,
+      "w": 72,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Field notes",
+     "href": "http://localhost:3200/blog"
+    },
+    {
+     "selector": "header > nav > a:nth-of-type(3)",
+     "tag": "a",
+     "cls": "",
+     "landmark": "header",
+     "section": {
+      "selector": "header > nav",
+      "signature": "nav."
+     },
+     "item": {
+      "container": "header > nav",
+      "signature": "a.",
+      "index": 2,
+      "rel": "."
+     },
+     "rel": "a:nth-of-type(3)",
+     "box": {
+      "x": 1203,
+      "y": 15,
+      "w": 53,
+      "h": 23
+     },
+     "kind": "text",
+     "text": "Delivery",
+     "href": "https://ridgeline.example/delivery"
+    },
+    {
+     "selector": "main > article.post > img.lead",
+     "tag": "img",
+     "cls": "lead",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "img.lead",
+     "box": {
+      "x": 280,
+      "y": 77,
+      "w": 720,
+      "h": 360
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-post1/1200/600",
+     "alt": ""
+    },
+    {
+     "selector": "main > article.post > h1",
+     "tag": "h1",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "h1",
+     "box": {
+      "x": 280,
+      "y": 457,
+      "w": 720,
+      "h": 60
+     },
+     "kind": "text",
+     "text": "Your First Season with Raised Beds"
+    },
+    {
+     "selector": "main > article.post > time",
+     "tag": "time",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "time",
+     "box": {
+      "x": 280,
+      "y": 522,
+      "w": 109,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "March 14, 2026",
+     "datetime": "2026-03-14"
+    },
+    {
+     "selector": "main > article.post > div.body",
+     "tag": "div",
+     "cls": "body",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post",
+      "signature": "article.post"
+     },
+     "item": null,
+     "rel": "div.body",
+     "box": {
+      "x": 280,
+      "y": 563,
+      "w": 720,
+      "h": 99
+     },
+     "kind": "rich",
+     "html": "<p>Raised beds warm up faster in spring, drain better and keep your back happier. Start with a <strong>60/40 mix</strong> of topsoil and compost.</p><p>Plant greens first. They forgive mistakes, and you will make some.</p>",
+     "text": "Raised beds warm up faster in spring, drain better and keep your back happier. Start with a 60/40 mix of topsoil and compost.Plant greens first. They forgive mistakes, and you will make some."
+    },
+    {
+     "selector": "main > article.post > aside.author > img",
+     "tag": "img",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "img",
+     "box": {
+      "x": 297,
+      "y": 715,
+      "w": 64,
+      "h": 64
+     },
+     "kind": "image",
+     "src": "https://picsum.photos/seed/ridgeline-maya/160/160",
+     "alt": "Maya Okafor"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p.author-name",
+     "tag": "p",
+     "cls": "author-name",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p.author-name",
+     "box": {
+      "x": 377,
+      "y": 711,
+      "w": 606,
+      "h": 24
+     },
+     "kind": "text",
+     "text": "Maya Okafor"
+    },
+    {
+     "selector": "main > article.post > aside.author > div > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "main",
+     "section": {
+      "selector": "main > article.post > aside.author",
+      "signature": "aside.author"
+     },
+     "item": null,
+     "rel": "div > p:nth-of-type(2)",
+     "box": {
+      "x": 377,
+      "y": 735,
+      "w": 606,
+      "h": 48
+     },
+     "kind": "text",
+     "text": "Maya runs a two-acre market garden outside Boise and writes about growing more with less."
+    },
+    {
+     "selector": "footer > p:nth-of-type(1)",
+     "tag": "p",
+     "cls": "",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(1)",
+     "box": {
+      "x": 24,
+      "y": 935,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID"
+    },
+    {
+     "selector": "footer > p:nth-of-type(2)",
+     "tag": "p",
+     "cls": "store-hours",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p:nth-of-type(2)",
+     "box": {
+      "x": 24,
+      "y": 970,
+      "w": 1232,
+      "h": 21
+     },
+     "kind": "text",
+     "text": "Open today 7am–9pm"
+    },
+    {
+     "selector": "footer > p.fine",
+     "tag": "p",
+     "cls": "fine",
+     "landmark": "footer",
+     "section": {
+      "selector": "footer",
+      "signature": "footer.site-footer"
+     },
+     "item": null,
+     "rel": "p.fine",
+     "box": {
+      "x": 24,
+      "y": 1005,
+      "w": 1232,
+      "h": 18
+     },
+     "kind": "text",
+     "text": "© 2026 Ridgeline Supply Co. A fictional store for testing."
+    }
+   ],
+   "sc": {
+    "site": null,
+    "bridge": false,
+    "records": [],
+    "fields": 0
+   },
+   "rawText": "Ridgeline Supply Co. Ridgeline Supply Co. Shop Field notes Delivery Your First Season with Raised Beds March 14, 2026 Raised beds warm up faster in spring, drain better and keep your back happier. Start with a 60/40 mix of topsoil and compost. Plant greens first. They forgive mistakes, and you will make some. Maya Okafor Maya Okafor Maya runs a two-acre market garden outside Boise and writes about growing more with less. Ridgeline Supply Co. · 410 Granary Road, Twin Falls, ID Checking today’s hours… © 2026 Ridgeline Supply Co. A fictional store for testing."
+  }
+ ],
+ "endpoints": [
+  {
+   "url": "http://localhost:3200/api/cms/spaces/ridgeline/environments/master/entries",
+   "method": "GET",
+   "status": 200,
+   "routes": [
+    "/"
+   ],
+   "sample": "{\"sys\":{\"type\":\"Array\"},\"total\":6,\"items\":[{\"sys\":{\"id\":\"cedar-raised-bed\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Cedar Raised Garden Bed\",\"slug\":\"cedar-raised-bed\",\"price\":149.99,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-2\"}},\"badge\":\"bestseller\",\"url\":\"https://ridgeline.example/shop/cedar-raised-bed\"}},{\"sys\":{\"id\":\"steel-tool-chest\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Steel Rolling Tool Chest\",\"slug\":\"steel-tool-chest\",\"price\":329,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-3\"}},\"badge\":\"new\",\"url\":\"https://ridgeline.example/shop/steel-tool-chest\"}},{\"sys\":{\"id\":\"poultry-feeder\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Galvanized Poultry Feeder\",\"slug\":\"poultry-feeder\",\"price\":39.5,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-4\"}},\"url\":\"https://ridgeline.example/shop/poultry-feeder\"}},{\"sys\":{\"id\":\"work-boots\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Waterproof Ranch Work Boots\",\"slug\":\"work-boots\",\"price\":119,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-5\"}},\"badge\":\"sale\",\"url\":\"https://ridgeline.example/shop/work-boots\"}},{\"sys\":{\"id\":\"fence-post-driver\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Heavy-Duty Fence Post Driver\",\"slug\":\"fence-post-driver\",\"price\":64.99,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-6\"}},\"url\":\"https://ridgeline.example/shop/fence-post-driver\"}},{\"sys\":{\"id\":\"led-barn-light\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Dusk-to-Dawn LED Barn Light\",\"slug\":\"led-barn-light\",\"price\":89,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-7\"}},\"badge\":\"new\",\"url\":\"https://ridgeline.example/shop/led-barn-light\"}}],\"includes\":{\"Entry\":[{\"sys\":{\"id\":\"home-hero\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"hero\"}}},\"fields\":{\"eyebrow\":\"Spring on the land\",\"headline\":\"Built for the work you actually do\",\"subhead\":\"Fencing, feed, tools and garden gear that hold up season after season. Picked by people who use it.\",\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-1\"}},\"imageAlt\":\"A red barn at the edge of a green pasture at sunrise\",\"ctaLabel\":\"Shop spring essentials\",\"ctaUrl\":\"https://ridgeline.example/shop/spring\"}},{\"sys\":{\"id\":\"free-delivery\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"promo\"}}},\"fields\":{\"message\":\"Free delivery on orders over $75 through May 31.\",\"severity\":\"info\",\"linkLabel\":\"See details\",\"linkUrl\":\"https://ridgeline.example/delivery\"}},{\"sys\":{\"id\":\"faq-item-1\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"faqItem\"}}},\"fields\":{\"question\":\"Do you deliver to rural routes?\",\"answer\":\"Yes. We deliver to every rural route and PO box in the lower 48, usually within five business days.\"}},{\"sys\":{\"id\":\"faq-item-2\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"faqItem\"}}},\"fields\":{\"question\":\"Can I return something I already used?\",\"answer\":\"If it failed doing the job it was sold for, bring it back within a year and we will replace it.\"}},{\"sys\":{\"id\":\"faq-item-3\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"faqItem\"}}},\"fields\":{\"question\":\"Do you price match?\",\"answer\":\"We match any local farm store on the same item. Show us the price at checkout.\"}},{\"sys\":{\"id\":\"home-faq\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"faq\"}}},\"fields\":{\"title\":\"Questions we hear a lot\",\"items\":[{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"faq-item-1\"}},{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"faq-item-2\"}},{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"faq-item-3\"}}]}},{\"sys\":{\"id\":\"cedar-raised-bed\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Cedar Raised Garden Bed\",\"slug\":\"cedar-raised-bed\",\"price\":149.99,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-2\"}},\"badge\":\"bestseller\",\"url\":\"https://ridgeline.example/shop/cedar-raised-bed\"}},{\"sys\":{\"id\":\"steel-tool-chest\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Steel Rolling Tool Chest\",\"slug\":\"steel-tool-chest\",\"price\":329,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-3\"}},\"badge\":\"new\",\"url\":\"https://ridgeline.example/shop/steel-tool-chest\"}},{\"sys\":{\"id\":\"poultry-feeder\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Galvanized Poultry Feeder\",\"slug\":\"poultry-feeder\",\"price\":39.5,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-4\"}},\"url\":\"https://ridgeline.example/shop/poultry-feeder\"}},{\"sys\":{\"id\":\"work-boots\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Waterproof Ranch Work Boots\",\"slug\":\"work-boots\",\"price\":119,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-5\"}},\"badge\":\"sale\",\"url\":\"https://ridgeline.example/shop/work-boots\"}},{\"sys\":{\"id\":\"fence-post-driver\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Heavy-Duty Fence Post Driver\",\"slug\":\"fence-post-driver\",\"price\":64.99,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-6\"}},\"url\":\"https://ridgeline.example/shop/fence-post-driver\"}},{\"sys\":{\"id\":\"led-barn-light\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"product\"}}},\"fields\":{\"name\":\"Dusk-to-Dawn LED Barn Light\",\"slug\":\"led-barn-light\",\"price\":89,\"image\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-7\"}},\"badge\":\"new\",\"url\":\"https://ridgeline.example/shop/led-barn-light\"}},{\"sys\":{\"id\":\"maya-okafor\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"author\"}}},\"fields\":{\"name\":\"Maya Okafor\",\"bio\":\"Maya runs a two-acre market garden outside Boise and writes about growing more with less.\",\"avatar\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-8\"}}}},{\"sys\":{\"id\":\"dale-brennan\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"author\"}}},\"fields\":{\"name\":\"Dale Brennan\",\"bio\":\"Dale has fixed fences, tractors and barn doors for thirty years. He likes tools that last.\",\"avatar\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-9\"}}}},{\"sys\":{\"id\":\"raised-beds-first-season\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"post\"}}},\"fields\":{\"title\":\"Your First Season with Raised Beds\",\"slug\":\"raised-beds-first-season\",\"date\":\"2026-03-14\",\"leadImage\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-10\"}},\"excerpt\":\"Soil mix, spacing and what to plant first, from someone who got it wrong twice.\",\"body\":{\"nodeType\":\"document\",\"data\":{},\"content\":[{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Raised beds warm up faster in spring, drain better and keep your back happier. Start with a \",\"marks\":[],\"data\":{}},{\"nodeType\":\"text\",\"value\":\"60/40 mix\",\"marks\":[{\"type\":\"bold\"}],\"data\":{}},{\"nodeType\":\"text\",\"value\":\" of topsoil and compost.\",\"marks\":[],\"data\":{}}]},{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Plant greens first. They forgive mistakes, and you will make some.\",\"marks\":[],\"data\":{}}]}]},\"author\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"maya-okafor\"}}}},{\"sys\":{\"id\":\"fence-repair-checklist\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"post\"}}},\"fields\":{\"title\":\"The Spring Fence Repair Checklist\",\"slug\":\"fence-repair-checklist\",\"date\":\"2026-04-02\",\"leadImage\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-11\"}},\"excerpt\":\"Walk the line before the herd does. Eight things to check after a hard winter.\",\"body\":{\"nodeType\":\"document\",\"data\":{},\"content\":[{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Frost heave loosens posts every winter. Walk the whole line and push on every post: \",\"marks\":[],\"data\":{}},{\"nodeType\":\"text\",\"value\":\"if it moves, reset it\",\"marks\":[{\"type\":\"italic\"}],\"data\":{}},{\"nodeType\":\"text\",\"value\":\".\",\"marks\":[],\"data\":{}}]},{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Check tension on high-tensile wire last, after the posts are solid.\",\"marks\":[],\"data\":{}}]}]},\"author\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"dale-brennan\"}}}},{\"sys\":{\"id\":\"backyard-flock-basics\",\"type\":\"Entry\",\"contentType\":{\"sys\":{\"id\":\"post\"}}},\"fields\":{\"title\":\"Backyard Flock Basics\",\"slug\":\"backyard-flock-basics\",\"date\":\"2026-05-20\",\"leadImage\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Asset\",\"id\":\"asset-12\"}},\"excerpt\":\"Coop size, feed and the one mistake every new keeper makes with water.\",\"body\":{\"nodeType\":\"document\",\"data\":{},\"content\":[{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Give each bird at least \",\"marks\":[],\"data\":{}},{\"nodeType\":\"text\",\"value\":\"four square feet\",\"marks\":[{\"type\":\"bold\"}],\"data\":{}},{\"nodeType\":\"text\",\"value\":\" inside the coop. Crowded hens peck.\",\"marks\":[],\"data\":{}}]},{\"nodeType\":\"paragraph\",\"data\":{},\"content\":[{\"nodeType\":\"text\",\"value\":\"Water freezes before feed does. Plan for it before the first cold snap.\",\"marks\":[],\"data\":{}}]}]},\"author\":{\"sys\":{\"type\":\"Link\",\"linkType\":\"Entry\",\"id\":\"maya-okafor\"}}}}],\"Asset\":[{\"sys\":{\"id\":\"asset-1\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Barn at sunrise\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-hero/1600/700\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-2\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Cedar Raised Garden Bed\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-bed/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-3\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Steel Rolling Tool Chest\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-chest/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-4\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Galvanized Poultry Feeder\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-feeder/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-5\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Waterproof Ranch Work Boots\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-boots/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-6\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Heavy-Duty Fence Post Driver\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-driver/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-7\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Dusk-to-Dawn LED Barn Light\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-light/640/480\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-8\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Maya Okafor\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-maya/160/160\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-9\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Dale Brennan\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-dale/160/160\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-10\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Your First Season with Raised Beds\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-post1/1200/600\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-11\",\"type\":\"Asset\"},\"fields\":{\"title\":\"The Spring Fence Repair Checklist\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-post2/1200/600\",\"contentType\":\"image/jpeg\"}}},{\"sys\":{\"id\":\"asset-12\",\"type\":\"Asset\"},\"fields\":{\"title\":\"Backyard Flock Basics\",\"file\":{\"url\":\"//picsum.photos/seed/ridgeline-post3/1200/600\",\"contentType\":\"image/jpeg\"}}}]}}"
+  },
+  {
+   "url": "http://localhost:3200/api/hours",
+   "method": "GET",
+   "status": 200,
+   "routes": [
+    "/",
+    "/blog",
+    "/blog/backyard-flock-basics",
+    "/blog/fence-repair-checklist",
+    "/blog/raised-beds-first-season"
+   ],
+   "sample": "{\"today\":\"Open today 7am–9pm\",\"updatedAt\":\"2026-12-05T03:29:11.988Z\"}"
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+# Tasks for a coding agent
+
+Each file here is one GitHub issue: paste it as the issue body and assign it to Copilot. They are
+independent; do them one per pull request, in this order if you do several: 02, 03, 04, 05.
+
+Every task:
+
+- Read [AGENTS.md](../../AGENTS.md) first. Its rules win over anything here.
+- `npm test` must pass. It includes `test/scores.test.js`: the importer must keep 100% on the test
+  app in all three content modes. Never edit `core/score.js` or `examples/testbed/expected/`.
+- You can't deploy and have no Experience Workspace, Cloudflare or GitHub App credentials. Don't
+  add any. A maintainer deploys after review (`npx wrangler deploy` in `hosted/` and `frontdoor/`).
+- `core/` stays isomorphic (no Node APIs): the Onboard screen imports it in the browser.
+- Workers code (`hosted/`, `frontdoor/`) is plain ES modules for Cloudflare Workers. No new npm
+  dependencies without saying why in the PR.
+- Browser code that ships inside the front door (`MARK` in `frontdoor/worker.js`) is a string run
+  in customers' pages: keep it small, defensive (never throw), and put any logic you can into exported
+  functions with Node tests.
+- In the PR description: what changed, how you tested it, and what you couldn't test without a deploy.
+
+| Task | What |
+|---|---|
+| [02](02-front-door-production.md) | Front door: fail open, time limits, caching, error reporting, per-site indexing |
+| [03](03-front-door-coverage.md) | Front door: coverage score, verify after Apply, cookie banners, live content |
+| [04](04-model-quality.md) | Model quality: split giant records, screenshot-aware review, review in parallel |
+| [05](05-drift-detection.md) | Drift: notice when the app's content changed since the import |
