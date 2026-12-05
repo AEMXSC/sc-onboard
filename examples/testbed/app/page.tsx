@@ -1,24 +1,23 @@
-import ClientProducts from '@/components/ClientProducts';
 import Faq from '@/components/Faq';
 import Hero from '@/components/Hero';
 import ProductGrid from '@/components/ProductGrid';
 import PromoBanner from '@/components/PromoBanner';
-import {
-  BROWSER_CMS_URL, CMS_TOKEN, PRODUCTS_IN_BROWSER, getFaq, getHero, getProducts, getPromo,
-} from '@/lib/content';
+import { getFaq, getHero, getProducts, getPromo, getSectionTitle } from '@/lib/content';
+import { tierOf } from '@/lib/sc';
 
 export const dynamic = 'force-dynamic';
 
-export default async function Home() {
-  const [hero, promo, products, faq] = await Promise.all([
-    getHero(), getPromo(), PRODUCTS_IN_BROWSER ? Promise.resolve([]) : getProducts(), getFaq(),
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const tier = tierOf(await searchParams);
+  const [hero, promo, products, faq, title] = await Promise.all([
+    getHero(tier), getPromo(tier), getProducts(tier), getFaq(tier), getSectionTitle('home', tier),
   ]);
   return (
     <>
-      <PromoBanner content={promo} />
-      <Hero content={hero} />
-      {PRODUCTS_IN_BROWSER ? <ClientProducts cmsUrl={BROWSER_CMS_URL} token={CMS_TOKEN} /> : <ProductGrid products={products} />}
-      <Faq content={faq} />
+      {promo && <PromoBanner content={promo} />}
+      {hero && <Hero content={hero} />}
+      <ProductGrid products={products} title={title} />
+      {faq && <Faq content={faq} />}
     </>
   );
 }

@@ -1,18 +1,19 @@
-import type { Product } from '@/lib/types';
+import { scField, scRecord } from '@/lib/sc';
+import type { Product, SectionTitle } from '@/lib/types';
 
 const BADGE_LABEL = { new: 'New', sale: 'Sale', bestseller: 'Best seller' } as const;
 
-export default function ProductGrid({ products }: { products: Product[] }) {
+export default function ProductGrid({ products, title }: { products: Product[]; title: SectionTitle }) {
   return (
-    <section className="products">
-      <h2>Spring essentials</h2>
+    <section className="products" {...scRecord(title.path)}>
+      <h2 {...scField(title.field, 'text', 'Title')}>{title.text}</h2>
       <ul className="product-grid">
         {products.map((p) => (
-          <li key={p.slug} className="product-card">
+          <li key={p.slug} className="product-card" {...scRecord(p.path)}>
             <a href={p.url}>
-              <img src={p.image} alt={p.name} />
+              <img src={p.image} alt={p.name} {...scField('image', 'media', 'Image')} />
               {p.badge && <span className={`badge badge-${p.badge}`}>{BADGE_LABEL[p.badge]}</span>}
-              <h3>{p.name}</h3>
+              <h3 {...scField('name', 'text', 'Name')}>{p.name}</h3>
               <p className="price">${p.price.toFixed(2)}</p>
             </a>
           </li>

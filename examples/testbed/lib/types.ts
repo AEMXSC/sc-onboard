@@ -2,6 +2,7 @@ export type Badge = 'new' | 'sale' | 'bestseller';
 export type Severity = 'info' | 'warning';
 
 export interface Hero {
+  path: string;
   eyebrow: string;
   headline: string;
   subhead: string;
@@ -12,6 +13,7 @@ export interface Hero {
 }
 
 export interface Product {
+  path: string;
   slug: string;
   name: string;
   price: number;
@@ -21,6 +23,7 @@ export interface Product {
 }
 
 export interface Promo {
+  path: string;
   message: string;
   severity: Severity;
   linkLabel: string;
@@ -33,18 +36,26 @@ export interface FaqItem {
 }
 
 export interface Faq {
+  path: string;
   title: string;
   items: FaqItem[];
 }
 
+export interface SectionTitle {
+  path: string;
+  field: 'productsTitle' | 'blogTitle';
+  text: string;
+}
+
 export interface Author {
-  id: string;
+  path: string;
   name: string;
   bio: string;
   avatar: string;
 }
 
 export interface Post {
+  path: string;
   slug: string;
   title: string;
   date: string;

@@ -1,18 +1,11 @@
+import { scField, scRecord } from '@/lib/sc';
 import type { Promo } from '@/lib/types';
 
-const PROMO: Promo = {
-  message: 'Free delivery on orders over $75 through May 31.',
-  severity: 'info',
-  linkLabel: 'See details',
-  linkUrl: 'https://ridgeline.example/delivery',
-};
-
-export default function PromoBanner({ content }: { content?: Promo | null }) {
-  const promo = content ?? PROMO;
+export default function PromoBanner({ content: promo }: { content: Promo }) {
   return (
-    <aside className={`promo promo-${promo.severity}`} role="note">
-      <span>{promo.message}</span>
-      <a href={promo.linkUrl}>{promo.linkLabel}</a>
+    <aside className={`promo promo-${promo.severity}`} role="note" {...scRecord(promo.path)}>
+      <span {...scField('message', 'text', 'Message')}>{promo.message}</span>
+      <a href={promo.linkUrl} {...scField('linkLabel', 'text', 'Link label')}>{promo.linkLabel}</a>
     </aside>
   );
 }
