@@ -33,3 +33,21 @@ CODE_REPO = "aemxsc/sc-onboard-sites"
 FRONTDOOR_DOMAIN = "aemxsc.com"
 CF_ZONE_ID = "21d9d79998e1c05a151ed88fa4575812"
 GITHUB_APP_ID = "6068841"
+
+# the PR step: one container per run (Cloudflare's managed Node 24 image), driven by PrWorkflow
+[[workflows]]
+name = "sc-onboard-pr"
+binding = "PR"
+class_name = "PrWorkflow"
+
+[[containers]]
+class_name = "PrBox"
+scheduling_policy = "durable_object"
+
+[[durable_objects.bindings]]
+name = "PR_BOX"
+class_name = "PrBox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PrBox"]

@@ -259,7 +259,12 @@ function renderReport() {
 function prPanel(run) {
   const pr = run.pr;
   if (pr.error) return h('p', { class: 'alert' }, `Preparing the changes stopped: ${pr.error}`);
-  if (run.preparing) return h('p', { class: 'note' }, 'Cloning, changing the app with Claude Code, building and verifying…');
+  if (run.preparing) {
+    const steps = { download: 'Downloading the repository', install: 'Installing the app', change: 'Claude is changing the app', build: 'Building the app, before and after', verify: 'Comparing the pages, before and after' };
+    return h('div', {},
+      h('p', { class: 'note' }, `${steps[pr.step] ?? 'Cloning, changing the app with Claude Code, building and verifying'}…`),
+      pr.log?.length && h('pre', { class: 'log' }, pr.log.join('\n')));
+  }
   const v = run.verify;
   return h('div', {},
     h('p', {}, `Branch ${pr.branch} of ${pr.repo}${pr.appDir && pr.appDir !== '.' ? ` (${pr.appDir})` : ''}. Claude Code: ${(pr.ai?.usd ?? 0).toFixed(3)}, ${pr.ai?.turns ?? '?'} turns.`),
@@ -267,6 +272,7 @@ function prPanel(run) {
       kpi('Parity', `${v.parity}%`, 'every text shown before is still shown'),
       kpi('Marked for SC Studio', `${v.recordsMarked}/${v.recordsExpected}`, 'records'),
       kpi('AI readability after', `${v.readabilityAfter.overall.pct}%`, run.readability?.before ? `was ${run.readability.before.overall.pct}%` : null)),
+    pr.ai?.summary && h('p', {}, pr.ai.summary),
     h('pre', { class: 'log' }, pr.stat || '(no changes)'),
     pr.url ? h('p', {}, h('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `PR: ${pr.url}`))
       : h('div', { class: 'actions' },

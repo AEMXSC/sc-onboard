@@ -10,6 +10,8 @@
  *   PUT  /api/runs/:name/decisions       { id, decision }
  *   GET  /api/runs/:name/screenshots/:n  a page screenshot
  *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config
+ *   POST /api/runs/:name/pr              { repo?, appDir? }: prepare the app's code changes in a container (PrWorkflow)
+ *   POST /api/runs/:name/pr/open         commit them on sc/onboard-<run> as the GitHub App and open the PR
  * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
  * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
  */
@@ -19,7 +21,11 @@ import { applyAll, checkExisting, planApply } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { ensureFrontdoorHost } from './domain.js';
-import { githubStatus } from './github.js';
+import { githubStatus, repoToken } from './github.js';
+import { openPr } from './pr.js';
+
+export { PrWorkflow } from './pr.js';
+export { PrBox } from './pr-box.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
@@ -128,7 +134,30 @@ async function api(request, env, parts) {
     return o ? new Response(o.body, { headers: { 'Content-Type': file.endsWith('.jpg') ? 'image/jpeg' : 'image/png', 'Cache-Control': 'private, max-age=3600' } }) : json({ error: 'Not found' }, 404);
   }
   if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
-  if (sub === 'pr') return json({ error: 'Code changes run on your computer for now: sc-onboard pr <run> (the GitHub App is next).' }, 501);
+  if (sub === 'pr' && request.method === 'POST' && file === 'open') {
+    try {
+      return json({ url: await openPr(env, name) });
+    } catch (e) {
+      return json({ error: e.message }, 400);
+    }
+  }
+  if (sub === 'pr' && request.method === 'POST' && !file) {
+    const run = await readJson(env.RUNS, key('run.json'));
+    if (!run) return json({ error: 'No such run' }, 404);
+    const o = await request.json().catch(() => ({}));
+    const repo = String(o.repo || run.repo || '').replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '');
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return json({ error: 'Give the app\'s GitHub repository (owner/name)' }, 400);
+    if (run.preparing) return json({ error: 'Already preparing the changes' }, 409);
+    // fails fast when the SC Onboard GitHub App isn't installed on the repository
+    try { await repoToken(env, repo); } catch (e) { return json({ error: e.message }, 400); }
+    const appDir = String(o.appDir || run.appDir || '.');
+    run.repo = repo; run.appDir = appDir; run.preparing = true;
+    run.pr = { status: 'preparing', step: 'download', repo, appDir, startedAt: new Date().toISOString(), log: [] };
+    delete run.verify;
+    await env.RUNS.put(key('run.json'), JSON.stringify(run, null, 1));
+    await env.PR.create({ id: `pr-${name}-${Date.now()}`, params: { name, repo, appDir } });
+    return json({ ok: true, preparing: true });
+  }
   return json({ error: 'Not found' }, 404);
 }
 

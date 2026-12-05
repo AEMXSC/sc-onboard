@@ -222,7 +222,7 @@ export function nextRoutes(links, origin, known) {
  * Crawls `url` (and same-origin pages it links to, up to maxRoutes). `launch()` returns a Playwright
  * browser; `store.put(name, data)` saves capture.json and screenshots/<n>.png. Returns the capture.
  */
-export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = () => {}, annotations = [] }) {
+export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = () => {}, annotations = [], fetchFn = fetch }) {
   const start = new URL(url);
   const browser = await launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -265,7 +265,7 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
       inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
       const shot = `screenshots/${routes.length + 1}.jpg`;
       await store.put(shot, await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 }));
-      const raw = await (await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
+      const raw = await (await fetchFn(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
       routes.push({ route, title: inv.title, screenshot: shot, elements: inv.elements, sc: inv.sc, rawText: textWithoutJs(raw) });
       log(`read ${route}: ${inv.elements.length} elements`);
       for (const r of nextRoutes(inv.links, start.origin, known)) { known.add(r); queue.push(r); }
