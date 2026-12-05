@@ -12,7 +12,7 @@ import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { launch } from '@cloudflare/playwright';
 import { SC_API, runApply } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
-import { compareToImport, driftKey, driftReport, withValue } from '../core/drift.js';
+import { compareToImport, driftKey, driftReport, safeToTake, valueAt, withValue } from '../core/drift.js';
 import { approved } from '../core/proposal.js';
 
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
@@ -49,10 +49,12 @@ export class DriftWorkflow extends WorkflowEntrypoint {
       try {
         const run = await readJson(env.RUNS, `runs/${name}/run.json`);
         const p = approved(await readJson(env.RUNS, `runs/${name}/proposal.json`));
+        const bound = [...new Set(p.bindings.map((b) => b.route))];
         const now = await crawl(run.url, {
           launch: () => launch(env.BROWSER),
           store: r2Store(env.RUNS, `runs/${name}/drift`),
-          maxRoutes: new Set(p.bindings.map((b) => b.route)).size,
+          routes: bound,
+          maxRoutes: bound.length,
         });
         const records = await liveRecords(p.site, [...new Set(p.bindings.map((b) => b.path))]);
         const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
@@ -97,6 +99,7 @@ export async function takeChange(env, name, fetchFn, input) {
   const text = await res.text();
   const doc = JSON.parse(text);
   if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
+  if (!safeToTake(valueAt(doc.data, c.field), c.was)) throw fail('Edited in Experience Workspace since the check: open it there', 409);
   await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
   const log = [];
   const results = await runApply([
