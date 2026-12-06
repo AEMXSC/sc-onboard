@@ -188,8 +188,13 @@ async function api(request, env, parts) {
     const input = await request.json();
     const o = runOptions(input, { org: env.ORG });
     if (o.org !== env.ORG) return json({ error: `Sites are made in ${env.ORG}` }, 400);
-    const existing = await readJson(env.RUNS, `runs/${o.name}/run.json`);
+    let existing = await readJson(env.RUNS, `runs/${o.name}/run.json`);
     if (existing?.status === 'running') return json({ error: `"${o.name}" is already running` }, 409);
+    // an applied run, or one for another site, is kept: this run gets its own name (mux-com-2)
+    for (let i = 2, base = o.name; existing && (existing.status === 'applied' || existing.site !== `${o.org}/${o.site}`); i += 1) {
+      o.name = `${base}-${i}`;
+      existing = await readJson(env.RUNS, `runs/${o.name}/run.json`);
+    }
     if (o.createSite) {
       const found = await authed(token)(`https://admin.hlx.page/config/${o.org}/sites/${o.site}.json`);
       if (found.status === 404) await createSite({ org: o.org, site: o.site, helix6: true, codeRepo: env.CODE_REPO }, authed(token));
