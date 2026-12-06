@@ -5,7 +5,8 @@
  *                  (core/drift.js), save runs/<name>/drift.json and a summary on run.drift
  *   takeChange     the person's "Take the app's text": write it to the record and preview it, with
  *                  Apply's record and publish writes (core/apply.js; publish previews and publishes),
- *                  with their own sign-in. Nothing else here writes to EW.
+ *                  with their own sign-in. Nothing else here writes to EW. What it wrote is the field's
+ *                  baseline from then on (drift-taken.json), in place of the import value.
  *   keepChange     "Keep Experience Workspace's": hidden until the app's text changes again
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
@@ -58,7 +59,8 @@ export class DriftWorkflow extends WorkflowEntrypoint {
         });
         const records = await liveRecords(p.site, [...new Set(p.bindings.map((b) => b.path))]);
         const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
-        await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now, Object.fromEntries(p.records.map((r) => [r.path, r.data]))), kept));
+        const taken = (await readJson(env.RUNS, `runs/${name}/drift-taken.json`)) ?? {};
+        await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now, Object.fromEntries(p.records.map((r) => [r.path, r.data])), taken), kept));
       } catch (e) {
         const run = await readJson(env.RUNS, `runs/${name}/run.json`);
         const { checking, ...was } = run.drift ?? {};
@@ -99,7 +101,9 @@ export async function takeChange(env, name, fetchFn, input) {
   const text = await res.text();
   const doc = JSON.parse(text);
   if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
-  if (!safeToTake(valueAt(doc.data, c.field), valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
+  const taken = (await readJson(env.RUNS, `runs/${name}/drift-taken.json`)) ?? {};
+  const key = `${c.path}|${c.field}`;
+  if (!safeToTake(valueAt(doc.data, c.field), taken[key] ?? valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
   await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
   const log = [];
   const results = await runApply([
@@ -107,6 +111,7 @@ export async function takeChange(env, name, fetchFn, input) {
     { op: 'publish', label: `publish ${c.path}`, url },
   ], fetchFn, { log: (l) => log.push(l) });
   if (results.length !== 2 || results.some((r) => !r.ok)) throw fail(`The write stopped: ${log.at(-1) ?? 'no answer'}`, 400);
+  await env.RUNS.put(`runs/${name}/drift-taken.json`, JSON.stringify({ ...taken, [key]: c.now }));
   await saveDrift(env, name, { ...report, changed: report.changed.filter((x) => x !== c) });
   return { ok: true, log };
 }

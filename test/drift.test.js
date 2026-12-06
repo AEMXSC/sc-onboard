@@ -52,6 +52,21 @@ test('takeChange: refuses with 409 a record edited in EW since the import, compa
   }
 });
 
+test('takeChange: the taken text becomes the field\'s baseline, so the next change is reported', async () => {
+  const RUNS = bucket({
+    'runs/x/run.json': '{}',
+    'runs/x/proposal.json': JSON.stringify({ site: { org: 'acme', site: 'web' }, records: [{ path: '/r/hero', data: records['/r/hero'] }] }),
+    'runs/x/drift.json': JSON.stringify({ changed: [{ route: '/', path: '/r/hero', field: 'title', was: 'Start building', now: 'Start growing' }] }),
+  });
+  const fetchFn = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ metadata: {}, data: records['/r/hero'] }), json: async () => ({}) });
+  await takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field: 'title' });
+  const taken = JSON.parse(RUNS.files['runs/x/drift-taken.json']);
+  const after = { '/r/hero': { ...records['/r/hero'], title: 'Start growing' } };
+  const check = (text) => compareToImport([bind('title', 'Start building', 'main > h1')], after, page(el('main > h1', text)), records, taken)[0];
+  assert.equal(check('Start growing').status, 'same');
+  assert.deepEqual(check('Start sowing'), { route: '/', path: '/r/hero', field: 'title', status: 'changed', was: 'Start growing', now: 'Start sowing' });
+});
+
 test('compareToImport: same where the page still shows the sample, at its selector or moved', () => {
   const r = compareToImport(
     [bind('title', 'Start building', 'main > h1'), bind('lede', 'Tools for every garden, built to last', 'main > p')],

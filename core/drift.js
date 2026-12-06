@@ -26,17 +26,20 @@ const valueOf = (e) => (e.kind === 'image' ? e.alt : e.html ? cleanHtml(e.html) 
  * Each text binding against the records ({ path: data }) and the page now (a crawl):
  * [{ route, path, field, status, was, now? }], status same | changed | missing | edited-in-ew.
  * A record is edited in EW when it differs from the value written at import (imported: the
- * proposal's { path: data }). The element is found as the front door finds it: at its selector if
- * it still shows the sample, else by the sample's text anywhere on the page (it moved); another
- * text at the selector is a change, unless it is another binding's text or an image (missing).
+ * proposal's { path: data }), or after a Take from the value Take wrote (taken: { 'path|field':
+ * value }), which then also stands in for the sample. The element is found as the front door
+ * finds it: at its selector if it still shows the sample, else by the sample's text anywhere on
+ * the page (it moved); another text at the selector is a change, unless it is another binding's
+ * text or an image (missing).
  */
-export function compareToImport(bindings, records, pageNow, imported) {
+export function compareToImport(bindings, records, pageNow, imported, taken = {}) {
   const pages = new Map((pageNow?.routes ?? []).map((r) => [r.route, r.elements]));
   return bindings.filter((b) => TEXT.includes(b.aue)).map((b) => {
-    const was = String(b.sample ?? '');
+    const since = taken[`${b.path}|${b.field}`];
+    const was = String(since ?? b.sample ?? '');
     const out = { route: b.route, path: b.path, field: b.field, status: 'same', was };
     const value = records[b.path] == null ? undefined : valueAt(records[b.path], b.field);
-    if (value != null && !same(value, valueAt(imported[b.path], b.field))) return { ...out, status: 'edited-in-ew' };
+    if (value != null && !same(value, since ?? valueAt(imported[b.path], b.field))) return { ...out, status: 'edited-in-ew' };
     const els = pages.get(b.route) ?? [];
     const shows = (e) => valueOf(e) != null && matches(valueOf(e), was);
     const at = els.find((e) => e.selector === b.selector);
