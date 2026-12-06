@@ -72,11 +72,50 @@ export async function withBudget(promises, ms) {
  * most RECORDS_AT_ONCE are fetched at a time, and MAX_RECORDS per page view; missing records, those
  * that miss the budget and those past the cap are left out.
  */
-async function records(site, paths, tier, ms, ctx) {
+async function records(site, paths, tier, ms, ctx, origin) {
+  const kept = paths.slice(0, MAX_RECORDS);
+  const capped = paths.length - kept.length;
+  // live: the page's records as one bundle, cached as long as each record is (RECORDS_S): a page
+  // with many (a split list) is one lookup instead of a fetch per record
+  const bundle = tier === 'live' && origin ? await recordsBundle(origin, site, kept) : null;
+  const hit = await bundle?.get();
+  if (hit) return { data: hit, late: 0, capped };
+  const { data, late, fetches } = await fetchRecords(site, kept, tier, ms);
+  // late ones finish after the page is sent, so the next view has them all
+  if (late || bundle) {
+    ctx?.waitUntil?.(Promise.allSettled(fetches).then((done) => {
+      if (!bundle) return undefined;
+      const all = {};
+      kept.forEach((p, i) => { if (done[i].status === 'fulfilled' && done[i].value !== undefined) all[p] = done[i].value; });
+      return bundle.put(all);
+    }));
+  }
+  return { data, late, capped };
+}
+
+const RECORDS_S = 30;
+
+/** The cache entry for a page's live records: { get, put }, or null when there's no cache. */
+async function recordsBundle(origin, site, paths) {
+  try {
+    const cache = await caches.open('sc-frontdoor-records');
+    const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(`${site}\n${paths.join('\n')}`));
+    const key = `${origin}/.sc-frontdoor/records/${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+    return {
+      get: async () => { try { return await (await cache.match(key))?.json() ?? null; } catch { return null; } },
+      put: async (data) => { try { await cache.put(key, Response.json(data, { headers: { 'Cache-Control': `max-age=${RECORDS_S}` } })); } catch (e) { console.error(`front door: caching records failed: ${e.message}`); } },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Each record from EW, RECORDS_AT_ONCE at a time, within the budget: { data, late, fetches }. */
+async function fetchRecords(site, kept, tier, ms) {
   const [org, name] = site.split('/');
   const one = async (path) => {
     const url = `${DA_SC}/${tier}/${org}/${name}${path.split('/').map(encodeURIComponent).join('/')}`;
-    const res = await fetch(url, tier === 'live' ? { cf: { cacheTtl: 30, cacheEverything: true } } : {});
+    const res = await fetch(url, tier === 'live' ? { cf: { cacheTtl: RECORDS_S, cacheEverything: true } } : {});
     if (!res.ok) {
       // an unread answer keeps its connection open
       await res.body?.cancel();
@@ -84,16 +123,13 @@ async function records(site, paths, tier, ms, ctx) {
     }
     return (await res.json()).data;
   };
-  const kept = paths.slice(0, MAX_RECORDS);
   // RECORDS_AT_ONCE lanes: each fetch starts once the one RECORDS_AT_ONCE before it has settled
   const fetches = [];
   kept.forEach((p, i) => { fetches[i] = (i < RECORDS_AT_ONCE ? Promise.resolve() : fetches[i - RECORDS_AT_ONCE].catch(() => {})).then(() => one(p)); });
   const { values, late } = await withBudget(fetches, ms);
-  // late ones finish after the page is sent, so the 30 s record cache is warm for the next view
-  if (late) ctx?.waitUntil?.(Promise.allSettled(fetches));
   const data = {};
   kept.forEach((p, i) => { if (values[i] !== undefined) data[p] = values[i]; });
-  return { data, late, capped: paths.length - kept.length };
+  return { data, late, fetches };
 }
 
 // Next.js's router requests ask for data, not the page; its pages vary on them (and on nothing else)
@@ -394,7 +430,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers }) {
   const bindings = config.routes?.[route] ?? [];
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
-  const { data, late, capped } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget, ctx);
+  const { data, late, capped } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget, ctx, url.origin);
   const marks = [];
   rewriter = rewriter.on('head', {
     element(head) {

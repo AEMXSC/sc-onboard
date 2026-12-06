@@ -50,7 +50,11 @@ function world({ config = {}, app, recordDelay = {}, values = { title: 'Start sh
     ...config,
   };
   globalThis.HTMLRewriter = FakeRewriter;
-  globalThis.caches = { default: { match: async (k) => store.get(k)?.clone(), put: async (k, r) => { store.set(k, r); } } };
+  const bundles = new Map();
+  globalThis.caches = {
+    default: { match: async (k) => store.get(k)?.clone(), put: async (k, r) => { store.set(k, r); } },
+    open: async () => ({ match: async (k) => bundles.get(k)?.clone(), put: async (k, r) => { bundles.set(k, r); } }),
+  };
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, init });
@@ -70,7 +74,7 @@ function world({ config = {}, app, recordDelay = {}, values = { title: 'Start sh
     await Promise.all(waits);
     return res;
   };
-  return { go, calls, env, store, appCalls: () => calls.filter((c) => c.url.startsWith(APP)) };
+  return { go, calls, env, store, bundles, appCalls: () => calls.filter((c) => c.url.startsWith(APP)) };
 }
 
 test('withBudget: what misses the time is left out and counted late; a failure is not late', async () => {
@@ -106,6 +110,22 @@ test('fail open: a rewrite that throws serves the app\'s page byte for byte, wit
   assert.ok(sent, 'reported to the runner');
   assert.deepEqual(Object.keys(JSON.parse(sent.init.body)), ['host', 'path', 'reason', 'at']);
   assert.equal(JSON.parse(sent.init.body).host, HOST);
+});
+
+test('a page\'s live records are one cached bundle: the next view fetches none; preview never uses it', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ selector: 'h1.t', dom: 'h1.t', path: `/r/item-${i}`, field: 'title', aue: 'text', sample: 'Start building' }));
+  const w = world({ config: { routes: { '/': many } } });
+  const records = () => w.calls.filter((c) => c.url.startsWith('https://da-sc.')).length;
+  await w.go('/');
+  assert.equal(records(), 12);
+  assert.equal(w.bundles.size, 1);
+  const again = await w.go('/');
+  assert.equal(records(), 12, 'the second view fetched no record');
+  assert.match(again.headers.get('X-SC-Frontdoor'), /12 records \(live\)/);
+  assert.doesNotMatch(again.headers.get('X-SC-Frontdoor'), /late/);
+  await w.go('/?tier=preview');
+  assert.equal(records(), 24, 'preview reads each record');
+  assert.equal(w.bundles.size, 1);
 });
 
 test('error reports go through the RUNNER service binding when there is one (not the public address)', async () => {
