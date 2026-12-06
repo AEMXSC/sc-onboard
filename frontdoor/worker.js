@@ -373,10 +373,15 @@ function fromCache(hit) {
 /** A short, header-safe reason. */
 const reasonOf = (e) => String(e?.message ?? e).replace(/[^\x20-\x7e]+/g, ' ').trim().slice(0, 120) || 'error';
 
-/** Tells the runner (RUNNER_URL) about an error, after the response. */
+/**
+ * Tells the runner (RUNNER_URL) about an error, after the response: through the RUNNER service
+ * binding when there is one (a Worker can't always fetch another of the account's workers.dev
+ * addresses), else over the public address.
+ */
 function report(env, ctx, url, reason) {
   if (!env.RUNNER_URL || !ctx?.waitUntil) return;
-  ctx.waitUntil(fetch(`${String(env.RUNNER_URL).replace(/\/+$/, '')}/api/frontdoor-errors`, {
+  const send = env.RUNNER ? (u, init) => env.RUNNER.fetch(u, init) : fetch;
+  ctx.waitUntil(send(`${String(env.RUNNER_URL).replace(/\/+$/, '')}/api/frontdoor-errors`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ host: url.host, path: url.pathname, reason, at: new Date().toISOString() }),

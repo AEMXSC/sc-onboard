@@ -24,3 +24,8 @@ DEFAULT_HOST = "onboard-contentful.aemxsc.com"
 RUNNER_URL = "https://sc-onboard-api.compass-xsc.workers.dev"
 # how long a page waits for its records from Experience Workspace before it shows the app's own text (default 300)
 # RECORDS_BUDGET_MS = "300"
+
+# error reports go straight to the runner Worker (RUNNER_URL is still the address they are sent to)
+[[services]]
+binding = "RUNNER"
+service = "sc-onboard-api"

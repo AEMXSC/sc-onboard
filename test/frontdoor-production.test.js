@@ -108,6 +108,18 @@ test('fail open: a rewrite that throws serves the app\'s page byte for byte, wit
   assert.equal(JSON.parse(sent.init.body).host, HOST);
 });
 
+test('error reports go through the RUNNER service binding when there is one (not the public address)', async () => {
+  const w = world();
+  const sent = [];
+  w.env.RUNNER = { fetch: async (url, init) => { sent.push({ url: String(url), init }); return new Response(null, { status: 202 }); } };
+  FakeRewriter.fail.add('h1.t');
+  await w.go('/');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'https://runner.test/api/frontdoor-errors');
+  assert.equal(JSON.parse(sent[0].init.body).host, HOST);
+  assert.equal(w.calls.some((c) => c.url.startsWith('https://runner.test/')), false, 'nothing over the public fetch');
+});
+
 test('fail open: a failure while marking (the body handler) also serves the page as it came', async () => {
   const w = world();
   FakeRewriter.fail.add('body');
