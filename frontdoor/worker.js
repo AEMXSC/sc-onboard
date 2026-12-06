@@ -96,20 +96,25 @@ async function records(site, paths, tier, ms, ctx) {
   return { data, late, capped: paths.length - kept.length };
 }
 
+// Next.js's router requests ask for data, not the page; its pages vary on them (and on nothing else)
+const NEXT_ROUTER = ['RSC', 'Next-Router-State-Tree', 'Next-Router-Prefetch', 'Next-Router-Segment-Prefetch', 'Next-Url'];
+// a Vary on these is safe to ignore: requests that carry them never use the cache
+const VARY_OK = new Set(['accept-encoding', ...NEXT_ROUTER.map((n) => n.toLowerCase())]);
+
 /** May the app's HTML for this request come from (and go to) the cache? Only anonymous page GETs. */
 export function cacheable(request) {
   if (request.method !== 'GET') return false;
   const h = request.headers;
-  if (h.has('Cookie') || h.has('Authorization') || h.has('RSC') || h.has('Next-Router-State-Tree')) return false;
+  if (h.has('Cookie') || h.has('Authorization') || NEXT_ROUTER.some((n) => h.has(n))) return false;
   // htmx, PJAX, Inertia and fetch() ask for a fragment or data, not the page
   if (['HX-Request', 'X-Requested-With', 'X-PJAX', 'X-Inertia'].some((n) => h.has(n))) return false;
   if (h.has('Accept') && !h.get('Accept').includes('text/html')) return false;
   return new URL(request.url).searchParams.get('tier') !== 'preview';
 }
 
-/** May the cache keep the app's answer? Not when the app says not to, or when it varies on more than its encoding. */
+/** May the cache keep the app's answer? Not when the app says not to, or when it varies on more than its encoding (and Next.js's router). */
 const storable = (upstream) => !/\b(private|no-store|no-cache)\b/i.test(upstream.headers.get('Cache-Control') ?? '')
-  && (upstream.headers.get('Vary') ?? '').split(',').every((v) => !v.trim() || v.trim().toLowerCase() === 'accept-encoding');
+  && (upstream.headers.get('Vary') ?? '').split(',').every((v) => !v.trim() || VARY_OK.has(v.trim().toLowerCase()));
 
 /** X-Robots-Tag for a site: a demo copy stays out of search unless a maintainer marked it indexable. */
 export const robotsHeader = (config) => (config?.indexable === true ? null : 'noindex, nofollow');

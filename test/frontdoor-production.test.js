@@ -219,6 +219,16 @@ for (const headers of [{ 'Cache-Control': 'private' }, { 'Cache-Control': 'no-st
   });
 }
 
+test('a Next.js page is cached: it varies only on headers whose requests never use the cache', async () => {
+  const vary = 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url, Accept-Encoding';
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 's-maxage=31536000', Vary: vary } }) });
+  await w.go('/');
+  await w.go('/');
+  assert.equal(w.appCalls().length, 1, 'the second request came from the cache');
+  for (const h of ['Next-Router-Prefetch', 'Next-Router-Segment-Prefetch', 'Next-Url']) await w.go('/', { headers: { [h]: '1' } });
+  assert.equal(w.appCalls().length, 4, 'a Next.js router request never uses the cache');
+});
+
 for (const headers of [{ 'HX-Request': 'true' }, { 'X-Requested-With': 'XMLHttpRequest' }, { 'X-PJAX': 'true' }, { 'X-Inertia': 'true' }, { Accept: 'application/json' }]) {
   test(`the cache is not used for a request with ${Object.entries(headers)[0].join(': ')}`, async () => {
     const w = world();
