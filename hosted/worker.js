@@ -43,7 +43,7 @@ export { PrWorkflow } from './pr.js';
 export { PrBox } from './pr-box.js';
 export { TakeLock } from './take-lock.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
-import { validateProposal, withDecision } from '../core/proposal.js';
+import { danglingReferences, validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
 import { createSite } from '../core/site.js';
 import { addFrontdoorChannel } from '../core/site-config.js';
@@ -357,6 +357,8 @@ async function apply(request, env, name, token) {
   if (o.assets === 'aem') return json({ error: 'AEM Assets needs an AEM token: use EW media here, or the local runner' }, 400);
   const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew' });
   const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
+  const dangling = danglingReferences(proposal);
+  if (dangling.length) log.push(`note: ${dangling.length} references to set-aside records (${dangling.slice(0, 3).map((d) => d.to).join(', ')}${dangling.length > 3 ? '…' : ''}): Write stops unless those records are already in Experience Workspace. Keep their models, or set aside the records that reference them.`);
   if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: "On Write, the front door is also added to the site's channels, so SC Studio can edit it." });
   // one write at a time per run: a second press while one runs is refused
   const runKey = `runs/${name}/run.json`;
@@ -368,6 +370,19 @@ async function apply(request, env, name, token) {
   };
   before.applying = { at: new Date().toISOString(), done: 0, total: ops.length, label: 'checking what is there' };
   await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
+  try {
+    return await writing();
+  } catch (e) {
+    // a write that stopped doesn't keep the run "being written" (a retry would be refused for 10 minutes)
+    const r = await readJson(env.RUNS, runKey);
+    if (r?.applying?.at === before.applying.at) {
+      delete r.applying;
+      await env.RUNS.put(runKey, JSON.stringify(r, null, 1));
+    }
+    throw e;
+  }
+
+  async function writing() {
   const fetchFn = authed(token);
   // a run started without "Create the site" still needs one to be written to: made here, on Helix 6
   const found = await fetchFn(`https://admin.hlx.page/config/${proposal.site.org}/sites/${proposal.site.site}.json`);
@@ -428,6 +443,7 @@ async function apply(request, env, name, token) {
     }
   }
   return json({ dryRun: false, ok, results, warnings, log, frontdoor: run.frontdoor });
+  }
 }
 
 export default {

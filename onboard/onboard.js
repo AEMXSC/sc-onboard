@@ -437,19 +437,21 @@ async function applyCall(write) {
   lock(true);
   plan.replaceChildren(write ? progressView({ done: 0, total: 0, label: 'Starting…' }) : h('p', { class: 'note' }, 'Checking…'));
   let poll = null;
+  let answered = false; // a poll still on its way when the answer comes mustn't draw over it
   if (write) {
     poll = setInterval(async () => {
       const run = await api(`/api/runs/${state.current}`).catch(() => null);
-      if (run?.applying) plan.replaceChildren(progressView(run.applying));
+      if (run?.applying && !answered) plan.replaceChildren(progressView(run.applying));
     }, 1500);
   }
   try {
-    const r = await api(`/api/runs/${state.current}/apply`, { method: 'POST', body: JSON.stringify(applyOptions(write)) });
+    const r = await api(`/api/runs/${state.current}/apply`, { method: 'POST', body: JSON.stringify(applyOptions(write)) }).finally(() => { answered = true; });
     clearInterval(poll);
     if (r.dryRun) {
       const counts = r.ops.reduce((m, o) => ({ ...m, [o.op]: (m[o.op] ?? 0) + 1 }), {});
       plan.replaceChildren(
         h('p', { class: 'note' }, r.log?.[0] ?? ''),
+        ...(r.log ?? []).filter((l) => l.startsWith('note: ')).map((l) => h('p', { class: 'alert' }, l.slice('note: '.length))),
         h('p', {}, Object.entries(counts).map(([op, n]) => `${n} ${{ model: 'model', record: 'record', publish: 'publish', asset: 'image', index: 'index build' }[op] ?? op}${n === 1 ? '' : op === 'publish' ? 'es' : 's'}`).join(' · ')),
         h('details', {}, h('summary', {}, 'Every write'), h('table', { class: 'table' }, h('tbody', {}, r.ops.map((o) => h('tr', {}, h('td', {}, o.op), h('td', {}, o.label)))))),
       );

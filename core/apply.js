@@ -132,7 +132,9 @@ export async function missingReferences(proposal, fetchFn, { timeoutMs = 15000 }
   const dangling = danglingReferences(proposal);
   const there = new Map();
   for (const to of new Set(dangling.map((d) => d.to))) {
-    const res = await fetchFn(`${SC_API}/source/${org}/${site}${to}.json`, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    // GET: the source API answers HEAD with 405
+    const res = await fetchFn(`${SC_API}/source/${org}/${site}${to}.json`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    await res.body?.cancel();
     if (res.status !== 404 && !res.ok) throw new Error(`Checking the referenced record ${to} returned HTTP ${res.status}`);
     there.set(to, res.ok);
   }

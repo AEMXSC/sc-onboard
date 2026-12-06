@@ -124,7 +124,7 @@ test('apply: a reference to a record already in EW goes ahead; a reference to no
   const missing = await missingReferences(p, fetchFn);
   assert.deepEqual([...new Set(missing.map((d) => d.to))].sort(), gone.sort());
   assert.ok(missing.every((d) => d.from && d.to !== there));
-  assert.ok(asked.every((m) => m === 'HEAD'));
+  assert.ok(asked.every((m) => m === undefined), 'a GET: the source API answers HEAD with 405');
   await assert.rejects(missingReferences(p, async () => new Response(null, { status: 500 })), /HTTP 500/);
 });
 
