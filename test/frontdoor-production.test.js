@@ -212,6 +212,22 @@ test('a page that sets a cookie is not cached', async () => {
   assert.equal(w.store.size, 0);
 });
 
+for (const [name, cache] of [
+  ['match throws', { match: () => { throw new Error('cache down'); }, put: async () => {} }],
+  ['match rejects', { match: async () => { throw new Error('cache down'); }, put: async () => {} }],
+  ['put throws', { match: async () => undefined, put: () => { throw new Error('cache full'); } }],
+]) {
+  test(`a cache failure (${name}) is ignored: the page comes from the app`, async () => {
+    const w = world();
+    globalThis.caches = { default: cache };
+    const res = await w.go('/');
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /Start shipping/);
+    assert.equal(res.headers.get('X-SC-Frontdoor-Error'), null);
+    assert.equal(w.appCalls().length, 1);
+  });
+}
+
 test('X-Robots-Tag: noindex by default; none for an indexable site', async () => {
   assert.equal((await world().go('/')).headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.equal((await world({ config: { indexable: true } }).go('/')).headers.get('X-Robots-Tag'), null);

@@ -461,7 +461,8 @@ export default {
       cache = cacheable(request) ? globalThis.caches?.default : undefined;
       // the same path can come from the app or Edge Delivery (by Referer): one copy each
       cacheKey = `${url.origin}/.sc-frontdoor/cache/${eds ? 'eds' : 'app'}${url.pathname}${url.search}`;
-      hit = cache ? await cache.match(cacheKey) : undefined;
+      // a cache that fails is no cache: the page comes from the app
+      try { hit = cache ? await cache.match(cacheKey) : undefined; } catch (e) { console.error(`front door: cache for ${url.pathname} failed: ${e.message}`); }
       upstream = hit ? fromCache(hit) : await proxy(request, new URL(url.pathname + url.search, origin));
     } catch (e) {
       const reason = reasonOf(e);
@@ -474,7 +475,7 @@ export default {
     try {
       if (html) bytes = await upstream.arrayBuffer();
       if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie') && storable(upstream)) {
-        ctx?.waitUntil?.(cache.put(cacheKey, forCache(bytes, upstream)).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
+        ctx?.waitUntil?.(Promise.resolve().then(() => cache.put(cacheKey, forCache(bytes, upstream))).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
       }
       return await present({ env, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
     } catch (e) {
