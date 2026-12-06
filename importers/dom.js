@@ -466,7 +466,7 @@ function splitList(p, m, f, hint) {
   });
   const d = p.decisions.find((x) => x.model === m.name);
   p.decisions.push({
-    ...d, id: name, model: name, decision: d?.decision === 'skip' ? 'skip' : 'model', confidence: 0.8,
+    ...d, id: name, model: name, decision: d?.decision === 'skip' ? 'skip' : 'model', follows: m.name, confidence: 0.8,
     reason: `${moved.size} items of the ${m.name} list, one record each: the list holds references to them.`,
   });
 }

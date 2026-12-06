@@ -5,6 +5,7 @@
  * on localhost, to the local runner (sc-onboard serve).
  * Everything shown comes from the app being onboarded: it is set as text, never as HTML.
  */
+import { decisionOf } from '../core/proposal.js';
 import { kindOf } from '../core/schema-map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -221,6 +222,7 @@ function renderCandidates() {
       : h('p', { class: 'note' }, r?.status === 'failed' ? '' : 'The proposal shows here when the run is done.'));
     return;
   }
+  for (const d of p.decisions) d.decision = decisionOf(p, d); // a split list's items go with their parent
   const kept = p.decisions.filter((d) => d.decision !== 'skip' && d.model);
   const records = (m) => p.records.filter((r) => r.model === m);
   // what to look at: the uncertain calls first, the rest a click away
@@ -239,6 +241,7 @@ function renderCandidates() {
     }, `${label} (${p.decisions.filter(test).length})`)));
   const cards = [...shown].sort((a, b) => (a.decision === 'skip') - (b.decision === 'skip')).map((d) => {
     const m = p.models.find((x) => x.name === d.model);
+    const parent = d.follows && p.models.find((x) => x.name === d.follows);
     const source = m ? Object.values(m.fieldSources ?? {})[0] ?? 'dom' : null;
     const rs = m ? records(m.name) : [];
     return h('article', { class: `candidate${d.decision === 'skip' ? ' skip' : ''}` },
@@ -254,7 +257,8 @@ function renderCandidates() {
           d.confidence < 0.7 && h('span', { class: 'pill low' }, 'Check this'),
           d.routes?.length && h('span', { class: 'pill' }, d.routes.length > 2 ? `${d.routes.length} pages` : d.routes.join(', '))),
         h('p', { class: 'reason' }, d.reason),
-        m && h('div', { class: 'segmented', role: 'group', 'aria-label': `Decision for ${m.title}` },
+        m && parent && h('p', { class: 'note' }, `Kept with ${parent.title}`),
+        m && !parent && h('div', { class: 'segmented', role: 'group', 'aria-label': `Decision for ${m.title}` },
           DECISIONS.filter(([v]) => v !== 'singleton' || rs.length <= 1).map(([v, label]) => h('button', {
             type: 'button', class: `segment${d.decision === v ? ' is-selected' : ''}`, 'aria-pressed': String(d.decision === v), onclick: () => decide(d, v),
           }, label))),
