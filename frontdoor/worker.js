@@ -423,8 +423,11 @@ function baseHeaders(upstream, { url, config, eds, origin }) {
   allowEditorFraming(headers);
   headers.set('X-SC-Frontdoor', `${config.site}; ${eds ? 'edge delivery' : 'app'}`);
   const location = headers.get('Location');
-  // only a redirect to the app itself; its origin inside another URL (a login's redirect_uri) is left alone
-  if (location?.startsWith(origin.origin)) headers.set('Location', url.origin + location.slice(origin.origin.length));
+  // only a redirect to the app itself; its origin inside another URL (a login's redirect_uri), or a host
+  // that only starts like it, is left alone
+  let to = null;
+  try { to = location && /^https?:\/\//i.test(location) ? new URL(location) : null; } catch { to = null; }
+  if (to?.origin === origin.origin) headers.set('Location', url.origin + to.pathname + to.search + to.hash);
   return headers;
 }
 
