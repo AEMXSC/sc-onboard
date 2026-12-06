@@ -314,7 +314,7 @@ test('coverage beacon: the latest per route for 7 days, only for routes with bin
     const text = JSON.stringify(body);
     return w.go('/.sc-frontdoor/coverage', { method: 'POST', body: text, headers: { 'Content-Length': String(Buffer.byteLength(text)) } });
   };
-  const res = await send({ path: '/', paths: ['/r/hero'], fields: [['/r/hero', 'title']], extra: 'x' });
+  const res = await send({ path: '/', n: 1, p: [0], f: [0], extra: 'x' });
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   assert.equal(puts.length, 1);
@@ -328,10 +328,10 @@ test('coverage beacon: the latest per route for 7 days, only for routes with bin
   const chunked = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"path":"/"}')); c.close(); } });
   assert.equal((await w.go('/.sc-frontdoor/coverage', { method: 'POST', body: chunked, duplex: 'half' })).status, 411, 'no Content-Length');
   assert.equal(puts.length, 1);
-  assert.equal((await send({ path: '/', records: { found: 2, expected: 2 } })).status, 204);
+  assert.equal((await send({ path: '/', n: 1, p: [0], f: [0] })).status, 204);
   assert.equal(puts.length, 1, 'a second beacon within 60 s is not written');
   kv.set(`coverage:${HOST}:/`, JSON.stringify({ ...value, at: new Date(Date.now() - 61_000).toISOString() }));
-  await send({ path: '/', records: { found: 2, expected: 2 } });
+  await send({ path: '/', n: 1, p: [0], f: [0] });
   assert.equal(puts.length, 2, 'one older than 60 s is replaced');
   assert.equal(w.appCalls().length, 0, 'never sent on to the app');
   assert.equal(w.store.size, 0);
@@ -347,12 +347,56 @@ test('coverage beacon: the front door counts it against the route\'s bindings; a
     const text = JSON.stringify(body);
     return w.go('/.sc-frontdoor/coverage', { method: 'POST', body: text, headers: { 'Content-Length': String(Buffer.byteLength(text)) } });
   };
-  await send({ path: '/', records: { found: 999, expected: 1 }, fields: { found: 999, expected: 1 }, missing: [] });
-  await send({ path: '/', paths: ['/r/hero', '/r/hero', '/r/made-up'], fields: [['/r/hero', 'title'], ['/r/hero', 'title'], ['/r/made-up', 'title'], 'junk'] });
+  assert.equal((await send({ path: '/', records: { found: 999, expected: 1 }, fields: { found: 999, expected: 1 }, missing: [] })).status, 409, 'counts of its own are refused');
+  assert.equal((await send({ path: '/', n: 2, p: [0], f: [0] })).status, 409, 'a page served with other bindings');
+  await send({ path: '/', n: 1, p: [0, 0, 5, -1, 'x'], f: [0, 0, 9] });
   assert.deepEqual(puts.map(({ at, ...c }) => c), [
-    { records: { found: 0, expected: 1 }, fields: { found: 0, expected: 1 }, missing: ['/r/hero/title'] },
     { records: { found: 1, expected: 1 }, fields: { found: 1, expected: 1 }, missing: [] },
   ]);
+});
+
+test('MARK: the beacon stays small on a page with hundreds of bound records', async () => {
+  const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
+  const marks = [];
+  for (let i = 0; i < 200; i += 1) for (const field of ['name', 'quote', 'logo']) marks.push({ dom: 'li', path: `/shop/products/item-${String(i).padStart(3, '0')}`, field, top: true, aue: 'text', sample: 'x' });
+  const el = (m) => ({ getAttribute: (a) => (a === 'data-content-path' ? m.path : m.field), parentElement: { closest: () => ({ getAttribute: () => m.path }) } });
+  const sent = [];
+  const timers = [];
+  const g = {
+    document: {
+      getElementById: () => ({ textContent: JSON.stringify(marks), dataset: { site: 'a/b', route: '/' } }),
+      querySelector: () => null,
+      createElement: () => ({}),
+      head: { append() {} },
+      body: { querySelectorAll: () => [], append() {} },
+      documentElement: {},
+      querySelectorAll: (s) => (s === '[data-content-path]' || s === '[data-aue-prop]' ? marks.map(el) : []),
+    },
+    location: { pathname: '/' },
+    navigator: { sendBeacon: (u, b) => { sent.push(b); return true; } },
+    addEventListener() {},
+    setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; },
+    clearTimeout() {},
+    MutationObserver: class { observe() {} disconnect() {} },
+  };
+  new Function(...Object.keys(g), src)(...Object.values(g));
+  timers.filter(([, ms]) => ms === 15000).forEach(([fn]) => fn());
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].length < 20 * 1024, `${sent[0].length} bytes`);
+  const body = JSON.parse(sent[0]);
+  assert.equal(body.p.length, 200);
+  assert.equal(body.f.length, 600);
+});
+
+test('records: a missing record\'s answer is let go, so its connection doesn\'t stay open', async () => {
+  const w = world();
+  const base = globalThis.fetch;
+  let cancelled = 0;
+  globalThis.fetch = async (u, i) => (String(u).startsWith('https://da-sc.')
+    ? new Response(new ReadableStream({ cancel() { cancelled += 1; } }), { status: 404 })
+    : base(u, i));
+  await w.go('/', { headers: { Cookie: 'sid=1' } });
+  assert.equal(cancelled, 1);
 });
 
 test('MARK: the beacon is for the page it was served with; after a client-side navigation, none is sent', async () => {
@@ -384,7 +428,7 @@ test('MARK: the beacon is for the page it was served with; after a client-side n
   };
   const sent = run('/pricing/');
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0], ['/.sc-frontdoor/coverage', { path: '/pricing', paths: ['/r/hero'], fields: [['/r/hero', 'title']] }]);
+  assert.deepEqual(sent[0], ['/.sc-frontdoor/coverage', { path: '/pricing', n: 1, p: [0], f: [0] }]);
   assert.deepEqual(run('/about'), []);
 });
 

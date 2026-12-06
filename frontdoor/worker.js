@@ -77,7 +77,12 @@ async function records(site, paths, tier, ms, ctx) {
   const one = async (path) => {
     const url = `${DA_SC}/${tier}/${org}/${name}${path.split('/').map(encodeURIComponent).join('/')}`;
     const res = await fetch(url, tier === 'live' ? { cf: { cacheTtl: 30, cacheEverything: true } } : {});
-    return res.ok ? (await res.json()).data : undefined;
+    if (!res.ok) {
+      // an unread answer keeps its connection open
+      await res.body?.cancel();
+      return undefined;
+    }
+    return (await res.json()).data;
   };
   const kept = paths.slice(0, MAX_RECORDS);
   // RECORDS_AT_ONCE lanes: each fetch starts once the one RECORDS_AT_ONCE before it has settled
@@ -189,10 +194,11 @@ export async function saveCoverage(kv, host, route, c) {
 }
 
 /**
- * The browser's coverage beacon (POST from MARK: the record paths and [path, field] pairs it marked):
- * counted against this host's route's bindings (coverageOf), so it can't claim more than they expect;
- * only for routes with bindings, at most one write per route per COVERAGE_EVERY_MS (KV takes about
- * one write a second per key).
+ * The browser's coverage beacon (POST from MARK: n, the number of marks it was served, and p and f,
+ * the indexes of the marks whose record and whose field it marked; marks are the route's bindings, in
+ * order, so the beacon stays small however big the page): counted against this host's route's
+ * bindings (coverageOf), so it can't claim more than they expect; only for routes with bindings, at
+ * most one write per route per COVERAGE_EVERY_MS (KV takes about one write a second per key).
  */
 async function receiveCoverage(request, env, url) {
   const answer = (status) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -209,10 +215,12 @@ async function receiveCoverage(request, env, url) {
   const config = await configFor(url.host, env);
   const bindings = config?.routes?.[route];
   if (!bindings?.length) return answer(403);
+  // a page served with other bindings (or a beacon of its own making): its indexes mean nothing here
+  if (body.n !== bindings.length) return answer(409);
   const last = await env.KV.get(coverageKey(url.host, route), 'json');
   if (last && Date.now() - Date.parse(last.at) < COVERAGE_EVERY_MS) return answer(204);
-  const list = (x) => (Array.isArray(x) ? x : []);
-  await saveCoverage(env.KV, url.host, route, coverageOf(bindings, list(body.paths), list(body.fields).filter(Array.isArray)));
+  const at = (x) => (Array.isArray(x) ? x : []).filter((i) => Number.isInteger(i) && i >= 0 && i < bindings.length).map((i) => bindings[i]);
+  await saveCoverage(env.KV, url.host, route, coverageOf(bindings, at(body.p).map((b) => b.path), at(body.f).map((b) => [b.path, b.field])));
   return answer(204);
 }
 
@@ -263,8 +271,9 @@ else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
 const route=d.dataset.route;
 const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon||(location.pathname.replace(/\/+$/,'')||'/')!==route)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
-const paths=[...new Set([...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path')))],fields=[...document.querySelectorAll('[data-aue-prop]')].map((e)=>[rec(e),e.getAttribute('data-aue-prop')]);
-navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,paths,fields}));}catch(e){}};
+const paths=new Set([...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path'))),fields=new Set([...document.querySelectorAll('[data-aue-prop]')].map((e)=>rec(e)+'|'+e.getAttribute('data-aue-prop')));
+const p=[],f=[],seen=new Set();v.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
+navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:v.length,p,f}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
