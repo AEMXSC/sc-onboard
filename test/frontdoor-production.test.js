@@ -239,6 +239,8 @@ test('logged-in pages and forms: cookies, POST bodies and redirects', async () =
       const path = new URL(url).pathname;
       if (path === '/login') return new Response(null, { status: 302, headers: { Location: `${APP}/account`, 'Set-Cookie': 'sid=abc; Path=/; HttpOnly' } });
       if (path === '/sso') return new Response(null, { status: 302, headers: { Location: 'https://login.example/authorize?next=/' } });
+      if (path === '/sso-back') return new Response(null, { status: 302, headers: { Location: `https://login.example/authorize?redirect_uri=${APP}/cb` } });
+      if (path === '/relative') return new Response(null, { status: 302, headers: { Location: '/account' } });
       if (path === '/form') return new Response(`got ${await new Response(init.body).text()}`, { headers: { 'Content-Type': 'text/plain' } });
       return new Response(PAGE, { headers: { 'Content-Type': 'text/html' } });
     },
@@ -249,6 +251,9 @@ test('logged-in pages and forms: cookies, POST bodies and redirects', async () =
   assert.equal(login.headers.get('Set-Cookie'), 'sid=abc; Path=/; HttpOnly');
   const sso = await w.go('/sso');
   assert.equal(sso.headers.get('Location'), 'https://login.example/authorize?next=/', 'a third-party login is left alone');
+  const back = await w.go('/sso-back');
+  assert.equal(back.headers.get('Location'), `https://login.example/authorize?redirect_uri=${APP}/cb`, 'the app\'s origin inside a third-party URL is left alone');
+  assert.equal((await w.go('/relative')).headers.get('Location'), '/account', 'a relative redirect stays on the front door as it is');
   const form = await w.go('/form', { method: 'POST', body: 'q=1' });
   assert.equal(await form.text(), 'got q=1');
   await w.go('/', { headers: { Cookie: 'sid=abc' } });
