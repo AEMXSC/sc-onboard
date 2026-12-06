@@ -46,8 +46,10 @@ export function compareToImport(bindings, records, pageNow, imported, taken = {}
     if ((at && shows(at)) || (plain(was).length >= 12 && els.some(shows))) return out;
     if (!at || !valueOf(at)) return { ...out, status: 'missing' };
     if (els.some(shows)) return out; // a short text that moved: another one now sits where it was
-    // a removed section: an image, or another binding's text, now sits at the selector
-    if (at.kind === 'image' || bindings.some((o) => o !== b && matches(valueOf(at), String(o.sample ?? '')))) return { ...out, status: 'missing' };
+    // a removed section: an image, or another field's text (as it stands now: taken, else imported), sits at the selector
+    const baseOf = (o) => taken[`${o.path}|${o.field}`] ?? valueAt(imported?.[o.path], o.field) ?? o.sample;
+    const other = (o) => (o.path !== b.path || o.field !== b.field) && baseOf(o) != null && matches(valueOf(at), String(baseOf(o)));
+    if (at.kind === 'image' || bindings.some(other)) return { ...out, status: 'missing' };
     return { ...out, status: 'changed', now: valueOf(at) };
   });
 }

@@ -62,6 +62,15 @@ class_name = "PrBox"
 tag = "v1"
 new_sqlite_classes = ["PrBox"]
 
+# drift's "Take the app's text": one Take at a time per run (hosted/take-lock.js)
+[[durable_objects.bindings]]
+name = "TAKE_LOCK"
+class_name = "TakeLock"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TakeLock"]
+
 # Apply writes the records with several requests side by side (each request opens 6 connections at most)
 [[services]]
 binding = "SELF"

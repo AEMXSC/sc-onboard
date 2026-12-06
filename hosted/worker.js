@@ -26,13 +26,13 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { Buffer } from 'node:buffer';
 import { launch } from '@cloudflare/playwright';
-import { applyAll, checkExisting, planApply, splitWrites } from '../core/apply.js';
+import { applyAll, checkExisting, missingReferences, planApply, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { dueRuns } from '../core/drift.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { jpegSize } from '../core/jpeg.js';
 import { ensureFrontdoorHost } from './domain.js';
-import { keepChange, startDrift, takeChange } from './drift.js';
+import { clearTaken, keepChange, startDrift, takeChange } from './drift.js';
 import { readCoverage, verifyCoverage } from './coverage.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
@@ -41,6 +41,7 @@ import { openPr } from './pr.js';
 export { DriftWorkflow } from './drift.js';
 export { PrWorkflow } from './pr.js';
 export { PrBox } from './pr-box.js';
+export { TakeLock } from './take-lock.js';
 import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
@@ -379,9 +380,12 @@ async function apply(request, env, name, token) {
   const { backups, conflicts } = await checkExisting(ops, fetchFn, {
     onProgress: async (p) => { if (Date.now() - lastCheck > 1000 || p.done === p.total) { lastCheck = Date.now(); await progress({ done: 0, total: ops.length, label: `checking what is there (${p.done} of ${p.total})` }); } },
   });
-  if (conflicts.length && !o.overwrite) {
+  // a kept record can reference a set-aside one only when that record is already in Experience Workspace
+  const missing = await missingReferences(proposal, fetchFn);
+  if ((conflicts.length && !o.overwrite) || missing.length) {
     delete before.applying;
     await env.RUNS.put(runKey, JSON.stringify(before, null, 1));
+    if (missing.length) return json({ error: `These records reference records that aren't written and aren't in Experience Workspace (keep their models): ${missing.slice(0, 10).map((d) => `${d.from} → ${d.to}`).join(', ')}` }, 409);
     return json({ error: `These models already exist with a different shape: ${conflicts.join(', ')}` }, 409);
   }
   if (Object.keys(backups).length) await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify(backups));
@@ -413,6 +417,8 @@ async function apply(request, env, name, token) {
   run.frontdoor = ok ? `https://${host}/` : null;
   if (ok) run.status = 'applied';
   await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
+  // the records hold the import values again: drift compares with them, not with earlier Takes
+  if (ok) await clearTaken(env, name);
   // the front door's coverage, measured in a browser after this answer (a Workflow: it can take minutes)
   if (ok) {
     try {

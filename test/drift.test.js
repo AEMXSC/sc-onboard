@@ -7,7 +7,7 @@ import { compareToImport, driftKey, driftReport, dueRuns, safeToTake } from '../
 // hosted/drift.js runs on Workers: stand in for its cloudflare: and browser imports
 const WORKERS = `data:text/javascript,${encodeURIComponent('export class WorkflowEntrypoint {} export const launch = () => {};')}`;
 registerHooks({ resolve: (s, c, next) => (['cloudflare:workers', '@cloudflare/playwright'].includes(s) ? { url: WORKERS, shortCircuit: true } : next(s, c)) });
-const { DriftWorkflow, readTaken, startDrift, takeChange } = await import('../hosted/drift.js');
+const { DriftWorkflow, clearTaken, readTaken, startDrift, takeChange } = await import('../hosted/drift.js');
 /** An R2 bucket in memory: { key: text }. */
 const bucket = (files) => ({
   files,
@@ -153,6 +153,77 @@ test('takeChange: two Takes at once, on different fields, both become baselines'
   RUNS.files['runs/x/drift.json'] = JSON.stringify({ changed: [change('title', 'Start growing', 'Start sowing'), change('lede', 'Tools for every yard', 'Tools for every field')] });
   for (const field of ['title', 'lede']) await takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field });
   assert.deepEqual(await readTaken({ RUNS }, 'x'), { '/r/hero|title': 'Start sowing', '/r/hero|lede': 'Tools for every field' });
+});
+
+// a run's Take lock, as the TakeLock Durable Object answers (one caller at a time)
+const takeLock = () => {
+  let until = 0;
+  const stub = { acquire: async (ms) => { if (Date.now() < until) return false; until = Date.now() + ms; return true; }, release: async () => { until = 0; } };
+  return { idFromName: (n) => n, get: () => stub };
+};
+const takeRun = (extra = {}) => bucket({
+  'runs/x/run.json': '{}',
+  'runs/x/proposal.json': JSON.stringify({ site: { org: 'acme', site: 'web' }, records: [{ path: '/r/hero', data: records['/r/hero'] }] }),
+  'runs/x/drift.json': JSON.stringify({ changed: [
+    { route: '/', path: '/r/hero', field: 'title', was: 'Start building', now: 'Start growing' },
+    { route: '/', path: '/r/hero', field: 'lede', was: records['/r/hero'].lede, now: 'Tools for every yard' },
+  ] }),
+  ...extra,
+});
+// EW's record store: GET answers the stored record, PUT replaces it; publish answers `publish()`
+const ewStore = ({ publish = () => 200, slow = 0 } = {}) => {
+  const ew = { data: { ...records['/r/hero'] }, puts: 0, publishes: 0 };
+  ew.fetchFn = async (url, init = {}) => {
+    await new Promise((r) => { setTimeout(r, slow); });
+    if (init.method === 'PUT') { ew.puts += 1; ew.data = JSON.parse(init.body).data; return new Response('{}'); }
+    if (init.method === 'POST') { ew.publishes += 1; return new Response('{}', { status: publish() }); }
+    return new Response(JSON.stringify({ metadata: {}, data: ew.data }));
+  };
+  return ew;
+};
+
+test('takeChange: two Takes at once on one run: one waits its turn (409), and no write is lost', async () => {
+  const RUNS = takeRun();
+  const ew = ewStore({ slow: 5 });
+  const env = { RUNS, TAKE_LOCK: takeLock() };
+  const done = await Promise.allSettled(['title', 'lede'].map((field) => takeChange(env, 'x', ew.fetchFn, { path: '/r/hero', field })));
+  assert.deepEqual(done.map((d) => d.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(done.find((d) => d.status === 'rejected').reason.status, 409);
+  assert.equal(ew.puts, 1);
+  const taken = await readTaken(env, 'x');
+  for (const [k, v] of Object.entries(taken)) assert.equal(ew.data[k.split('|')[1]], v, 'every baseline is what the record holds');
+  // the lock is let go: the other Take now works, and both texts are in the record
+  const other = done[0].status === 'rejected' ? 'title' : 'lede';
+  await takeChange(env, 'x', ew.fetchFn, { path: '/r/hero', field: other });
+  assert.deepEqual(ew.data, { title: 'Start growing', lede: 'Tools for every yard' });
+});
+
+test('takeChange: a Take whose publish failed can be retried: the retry only publishes', async () => {
+  const RUNS = takeRun();
+  let fails = 1;
+  const ew = ewStore({ publish: () => (fails-- > 0 ? 502 : 200) });
+  await assert.rejects(takeChange({ RUNS }, 'x', ew.fetchFn, { path: '/r/hero', field: 'title' }), /write stopped/);
+  assert.equal((await readTaken({ RUNS }, 'x'))['/r/hero|title'], 'Start growing', 'the written text is the baseline already');
+  await takeChange({ RUNS }, 'x', ew.fetchFn, { path: '/r/hero', field: 'title' });
+  assert.equal(ew.puts, 1, 'the retry didn\'t write again');
+  assert.equal(ew.publishes, 2);
+  assert.equal(JSON.parse(RUNS.files['runs/x/drift.json']).changed.some((c) => c.field === 'title'), false);
+});
+
+test('clearTaken: Apply again forgets what was taken (the import values are the baselines again)', async () => {
+  const RUNS = takeRun();
+  RUNS.delete = async (keys) => { [].concat(keys).forEach((k) => { delete RUNS.files[k]; }); };
+  await takeChange({ RUNS }, 'x', ewStore().fetchFn, { path: '/r/hero', field: 'title' });
+  assert.equal(Object.keys(await readTaken({ RUNS }, 'x')).length, 1);
+  await clearTaken({ RUNS }, 'x');
+  assert.deepEqual(await readTaken({ RUNS }, 'x'), {});
+});
+
+test('compareToImport: the app reverting a taken text shown on two pages is a change on both, not missing', () => {
+  const header = (route) => ({ route, selector: 'header > a', path: '/r/hero', field: 'title', aue: 'text', sample: 'Shop now' });
+  const now = { routes: ['/', '/about'].map((route) => ({ route, elements: [el('header > a', 'Shop now')] })) };
+  const r = compareToImport([header('/'), header('/about')], { '/r/hero': { title: 'Buy today' } }, now, { '/r/hero': { title: 'Shop now' } }, { '/r/hero|title': 'Buy today' });
+  assert.deepEqual(r.map((x) => [x.status, x.now]), [['changed', 'Shop now'], ['changed', 'Shop now']]);
 });
 
 test('startDrift: a start that fails doesn\'t leave the run checking, and says why', async () => {

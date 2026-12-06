@@ -19,6 +19,7 @@ import { approved } from '../core/proposal.js';
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
 const ONCE = { retries: { limit: 0, delay: '1 second' }, timeout: '15 minutes' };
 const BUSY_MS = 20 * 60 * 1000; // a check marked as running longer than this has stopped
+const TAKE_MS = 60 * 1000; // a Take holding the run's lock longer than this has stopped
 
 const readJson = async (bucket, key) => { const o = await bucket.get(key); return o ? o.json() : null; };
 const r2Store = (bucket, prefix) => ({ put: (key, data) => bucket.put(`${prefix}/${key}`, data) });
@@ -118,8 +119,30 @@ async function changeOf(env, name, { path, field } = {}) {
   return { report, c };
 }
 
-/** Writes the app's text to the record, previews and publishes it, as the signed-in person (fetchFn). */
+/** Forgets what Take wrote (Apply again: the import values are the baselines again). */
+export async function clearTaken(env, name) {
+  for (let page = { truncated: true }; page.truncated;) {
+    page = await env.RUNS.list({ prefix: takenFolder(name), cursor: page.cursor });
+    if (page.objects.length) await env.RUNS.delete(page.objects.map((o) => o.key));
+  }
+}
+
+/**
+ * Writes the app's text to the record, previews and publishes it, as the signed-in person
+ * (fetchFn). One Take at a time per run (TakeLock): two on one record would each write back the
+ * other's old value.
+ */
 export async function takeChange(env, name, fetchFn, input) {
+  const lock = env.TAKE_LOCK?.get(env.TAKE_LOCK.idFromName(name));
+  if (lock && !(await lock.acquire(TAKE_MS))) throw fail('Another Take on this run is running: try again in a moment', 409);
+  try {
+    return await take(env, name, fetchFn, input);
+  } finally {
+    await lock?.release();
+  }
+}
+
+async function take(env, name, fetchFn, input) {
   const { report, c } = await changeOf(env, name, input);
   const { site, records } = await readJson(env.RUNS, `runs/${name}/proposal.json`);
   const url = `${SC_API}/source/${site.org}/${site.site}${c.path}.json`;
@@ -129,15 +152,20 @@ export async function takeChange(env, name, fetchFn, input) {
   const doc = JSON.parse(text);
   if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
   const key = takenKey(name, `${c.path}|${c.field}`);
-  if (!safeToTake(valueAt(doc.data, c.field), (await readJson(env.RUNS, key)) ?? valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
-  await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
+  const current = valueAt(doc.data, c.field);
+  // already written (a Take whose publish failed): only publish
+  const written = current != null && safeToTake(current, c.now);
+  if (!written && !safeToTake(current, (await readJson(env.RUNS, key)) ?? valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
   const log = [];
-  const results = await runApply([
-    { op: 'record', label: `record ${c.path}`, url, doc: { metadata: doc.metadata, data: withValue(doc.data, c.field, c.now) } },
-    { op: 'publish', label: `publish ${c.path}`, url },
-  ], fetchFn, { log: (l) => log.push(l) });
-  if (results.length !== 2 || results.some((r) => !r.ok)) throw fail(`The write stopped: ${log.at(-1) ?? 'no answer'}`, 400);
-  await env.RUNS.put(key, JSON.stringify(c.now));
+  const ops = [{ op: 'publish', label: `publish ${c.path}`, url }];
+  if (!written) {
+    await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
+    ops.unshift({ op: 'record', label: `record ${c.path}`, url, doc: { metadata: doc.metadata, data: withValue(doc.data, c.field, c.now) } });
+  }
+  const results = await runApply(ops, fetchFn, { log: (l) => log.push(l) });
+  // the baseline as soon as the record holds the text, so a failed publish can be retried
+  if (written || results[0]?.ok) await env.RUNS.put(key, JSON.stringify(c.now));
+  if (results.length !== ops.length || results.some((r) => !r.ok)) throw fail(`The write stopped: ${log.at(-1) ?? 'no answer'}`, 400);
   await saveDrift(env, name, { ...report, changed: report.changed.filter((x) => x !== c) });
   return { ok: true, log };
 }

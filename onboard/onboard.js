@@ -349,7 +349,9 @@ function driftPanel(run) {
 
 /** take: writes the app's text to the record with the person's own sign-in; keep: hides it until the app's text changes again. */
 async function resolveDrift(button, c, how) {
-  button.disabled = true;
+  // one at a time: every change's buttons wait for this one (the runner takes one per run)
+  const all = [...(button.closest('.changes')?.querySelectorAll('button') ?? [button])];
+  all.forEach((b) => { b.disabled = true; });
   try {
     await api(`/api/runs/${state.current}/drift/${how}`, { method: 'POST', body: JSON.stringify({ path: c.path, field: c.field }) });
   } catch (e) {
