@@ -314,19 +314,33 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
       }
       await acceptConsent(page);
       await page.waitForTimeout(SETTLE_MS);
-      const inv = await page.evaluate(inventory, { annotations: annotations.filter((a) => a.route === route), banners: CONSENT_BANNERS });
-      if (inv.unmatched.length) log(`stardust: on ${route}, no element matches ${inv.unmatched.join(', ')}`);
-      await page.waitForTimeout(REREAD_MS);
-      inv.elements = markChanging(inv.elements, (await page.evaluate(inventory, { banners: CONSENT_BANNERS })).elements);
-      // the same elements in the server's HTML (JavaScript off), for the front door
-      const plain = await noJs.newPage();
-      await plain.goto(target, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
-      const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : e.text, src: e.kind === 'image' ? e.src : null }))).catch(() => []);
-      await plain.close();
-      inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
-      const picture = await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 });
-      const raw = await (await fetchFn(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
-      return { route, inv, picture, rawText: textWithoutJs(raw) };
+      const read = async () => {
+        const inv = await page.evaluate(inventory, { annotations: annotations.filter((a) => a.route === route), banners: CONSENT_BANNERS });
+        if (inv.unmatched.length) log(`stardust: on ${route}, no element matches ${inv.unmatched.join(', ')}`);
+        await page.waitForTimeout(REREAD_MS);
+        inv.elements = markChanging(inv.elements, (await page.evaluate(inventory, { banners: CONSENT_BANNERS })).elements);
+        // the same elements in the server's HTML (JavaScript off), for the front door
+        const plain = await noJs.newPage();
+        await plain.goto(target, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => null);
+        const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : e.text, src: e.kind === 'image' ? e.src : null }))).catch(() => []);
+        await plain.close();
+        inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
+        const picture = await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 });
+        const raw = await (await fetchFn(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
+        return { route, inv, picture, rawText: textWithoutJs(raw) };
+      };
+      // a consent banner can reload the page under the read: wait for the load and read once more, else skip the page
+      try {
+        return await read();
+      } catch {
+        try {
+          await page.waitForLoadState('load');
+          return await read();
+        } catch (e) {
+          await log(`skip ${route}: ${String(e.message).split('\n')[0]}`);
+          return null;
+        }
+      }
     } finally {
       await page.close().catch(() => {});
     }

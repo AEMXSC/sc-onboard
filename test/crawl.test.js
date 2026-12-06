@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { CONSENT_BANNERS, inventory, markChanging } from '../core/crawl.js';
+import { CONSENT_BANNERS, crawl, inventory, markChanging } from '../core/crawl.js';
 
 // just enough DOM for inventory(): elements holding text or children; selectors of tags, #id,
 // .class, [attr] and [attr="v"], comma lists and descendants
@@ -65,4 +65,40 @@ test('markChanging: text that changed in place and is gone from the page is chan
   const out = markChanging(first, second);
   assert.deepEqual(out.map((e) => Boolean(e.changing)), [true, false, false, false]);
   assert.equal(first[0].changing, undefined, 'the first read is left as it was');
+});
+
+test('crawl: a page whose read fails once (it reloaded) is read again after load; one that always fails is skipped', async () => {
+  const thrown = new Map();
+  const loads = [];
+  const fail = { '/reloads': 1, '/broken': Infinity };
+  const page = () => {
+    let route;
+    return {
+      on() {},
+      goto: async (u) => { route = new URL(u).pathname; return { ok: () => true, status: () => 200, headers: () => ({}) }; },
+      waitForLoadState: async (state) => { if (state === 'load') loads.push(route); },
+      locator: () => ({ first: () => ({ isVisible: async () => false }) }),
+      waitForTimeout: async () => {},
+      evaluate: async (fn) => {
+        if (fn.name !== 'inventory') return [];
+        const n = thrown.get(route) ?? 0;
+        if (n < (fail[route] ?? 0)) { thrown.set(route, n + 1); throw new Error('page.evaluate: Execution context was destroyed\nmore'); }
+        return { title: route, elements: [], links: [], sc: {}, unmatched: [] };
+      },
+      screenshot: async () => new Uint8Array(),
+      close: async () => {},
+    };
+  };
+  const browser = { newContext: async () => ({ newPage: async () => page() }), close: async () => {} };
+  const lines = [];
+  const capture = await crawl('https://app.example/', {
+    launch: async () => browser,
+    store: { put: async () => {} },
+    log: (l) => { lines.push(l); },
+    fetchFn: async () => new Response('<p>hi</p>'),
+    routes: ['/', '/reloads', '/broken'],
+  });
+  assert.deepEqual(capture.routes.map((r) => r.route), ['/', '/reloads']);
+  assert.ok(loads.includes('/reloads'), 'waited for the reloaded page to load');
+  assert.ok(lines.includes('skip /broken: page.evaluate: Execution context was destroyed'), lines.join('\n'));
 });
