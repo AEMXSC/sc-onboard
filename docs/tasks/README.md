@@ -26,3 +26,7 @@ Every task:
 | [03](03-front-door-coverage.md) | Front door: coverage score, verify after Apply, cookie banners, live content |
 | [04](04-model-quality.md) | Model quality: split giant records, screenshot-aware review, review in parallel |
 | [05](05-drift-detection.md) | Drift: notice when the app's content changed since the import |
+| [06](06-review-fixes-drift-split.md) | Review fixes: drift's Take, removed sections, split lists' decisions |
+| [07](07-review-fixes-front-door-crawl.md) | Review fixes: front door cache, redirects, record limits, crawl reloads, coverage |
+
+06 and 07 touch different files and can run side by side. Deploy only after both are merged.
