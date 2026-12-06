@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mergeImports } from '../core/merge.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
-import { validateProposal } from '../core/proposal.js';
+import { validateProposal, withDecision } from '../core/proposal.js';
 import { importContentful } from '../importers/contentful.js';
 import { importContentstack } from '../importers/contentstack.js';
 import { importDom } from '../importers/dom.js';
@@ -192,6 +192,21 @@ test('dom: a list of 20 two-field items becomes 20 records of a new model, refer
   assert.equal(p.decisions.find((d) => d.model === 'logo2').decision, 'model');
   const fd = frontdoorConfig(p);
   assert.equal(fd.routes['/'].find((b) => b.path === logos[0].path && b.field === 'logoName').label, 'logoName');
+});
+
+test('dom: a split list\'s items follow their parent\'s decision: kept, both are written; skipped, neither is', async () => {
+  const { planApply } = await import('../core/apply.js');
+  const { renameModel } = await import('../core/refine.js');
+  const p = importDom(logoWall(20), site);
+  const host = p.records.find((r) => r.data.logos);
+  const parent = p.decisions.find((d) => d.model === host.model);
+  assert.equal(p.decisions.find((d) => d.model === 'logo2').follows, host.model);
+  const ours = new Set(p.records.filter((r) => r.model === host.model || r.model === 'logo2').map((r) => `record ${r.path}`));
+  const written = (q) => planApply(q, { publish: false }).filter((o) => ours.has(o.label)).length;
+  const skipped = withDecision(p, parent.id, 'skip');
+  assert.equal(written(skipped), 0);
+  assert.equal(written(withDecision(skipped, parent.id, 'singleton')), 21);
+  assert.equal(renameModel(p, host.model, 'wall').decisions.find((d) => d.model === 'logo2').follows, 'wall');
 });
 
 test('dom: a field whose text changed between two reads of the page is left out, as a skip decision', () => {

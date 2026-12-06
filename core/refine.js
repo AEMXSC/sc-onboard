@@ -208,6 +208,6 @@ export function renameModel(p, from, to) {
     models: p.models.map((x) => (x.name === from ? { ...x, name: to, folder: plural(to), schema: fixRefs(x.schema) } : { ...x, schema: fixRefs(x.schema) })),
     records: p.records.map((r) => ({ ...r, model: r.model === from ? to : r.model, path: move(r.path), data: relink(r.data) })),
     bindings: p.bindings.map((b) => ({ ...b, path: move(b.path) })),
-    decisions: p.decisions.map((d) => (d.model === from ? { ...d, id: d.id === from ? to : d.id, model: to } : d)),
+    decisions: p.decisions.map((d) => (d.model === from ? { ...d, id: d.id === from ? to : d.id, model: to } : d)).map((d) => (d.follows === from ? { ...d, follows: to } : d)),
   };
 }

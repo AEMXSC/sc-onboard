@@ -105,6 +105,16 @@ test('proposal: skipping a candidate drops its model, records and bindings', () 
   assert.equal(approved(withDecision(proposalFromKey(), 'hero', 'singleton')).models.find((m) => m.name === 'hero').kind, 'singleton');
 });
 
+test('proposal: kept records that reference a record not written are refused, naming the paths', () => {
+  const p = withDecision(proposalFromKey(), 'author', 'skip');
+  const errors = validateProposal(p).join('\n');
+  const authors = p.records.filter((r) => r.model === 'author').map((r) => r.path);
+  const cited = authors.filter((a) => p.records.some((r) => r.model === 'post' && Object.values(r.data).includes(a)));
+  assert.ok(cited.length);
+  for (const a of cited) assert.match(errors, new RegExp(`references "${a}", which isn't written`));
+  assert.throws(() => planApply(p), /which isn't written/);
+});
+
 test('slugify', () => {
   assert.equal(slugify('Blog Post!'), 'blog-post');
   assert.equal(slugify('Café  Crème'), 'cafe-creme');

@@ -13,7 +13,8 @@
  *   bindings: [{ route, selector, path, field, aue, sample }],
  *                                               field: a pointer into data ("title", "items/0/question");
  *                                               aue: text|richtext|media, or null (edited in the panel)
- *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot }],
+ *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot, follows? }],
+ *                                               follows: a split list's item model goes with its parent model's decision
  * }
  *
  * No credentials ever go in a proposal: it is saved to Experience Workspace and shown to authors.
@@ -58,6 +59,15 @@ function hasPointer(data, pointer) {
     node = node[part];
   }
   return true;
+}
+
+/** The record paths a record's data references (reference fields, in list items too). */
+function references(model, data) {
+  return leafKinds(model.schema).filter(([, kind]) => kind === 'reference').flatMap(([leaf]) => {
+    const [list, sub] = leaf.split('[].');
+    if (!sub) return [data?.[list]];
+    return Array.isArray(data?.[list]) ? data[list].map((item) => item?.[sub]) : [];
+  }).filter((v) => typeof v === 'string' && v);
 }
 
 /**
@@ -126,6 +136,15 @@ export function validateProposal(p) {
     if (d.decision !== 'skip' && d.model && !models.has(d.model)) err(`decision "${d.id}": unknown model "${d.model}"`);
   }
 
+  // what apply writes can't reference a record it doesn't write
+  if (!errors.length) {
+    const a = approved(p);
+    const written = new Set(a.records.map((r) => r.path));
+    for (const r of a.records) {
+      for (const to of references(models.get(r.model), r.data)) if (!written.has(to)) err(`record "${r.path}" references "${to}", which isn't written`);
+    }
+  }
+
   const secrets = secretKeys(p);
   if (secrets.length) err(`credentials must never be in a proposal: ${secrets.join(', ')}`);
   return errors;
@@ -138,9 +157,16 @@ export function withDecision(p, id, decision) {
   return { ...p, decisions };
 }
 
+/** A decision as it applies: one that follows a parent model is kept or set aside with it. */
+export function decisionOf(p, d) {
+  const parent = d.follows && p.decisions.find((x) => x.model === d.follows);
+  if (!parent) return d.decision;
+  return parent.decision === 'skip' ? 'skip' : 'model';
+}
+
 /** What apply writes: the proposal without skipped candidates' models, records and bindings. */
 export function approved(p) {
-  const skipped = new Set(p.decisions.filter((d) => d.decision === 'skip' && d.model).map((d) => d.model));
+  const skipped = new Set(p.decisions.filter((d) => decisionOf(p, d) === 'skip' && d.model).map((d) => d.model));
   const models = p.models
     .filter((m) => !skipped.has(m.name))
     .map((m) => {
