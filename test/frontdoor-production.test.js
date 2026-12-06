@@ -154,6 +154,38 @@ test('records that miss the budget are left out and counted in the header', asyn
   assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 1 bindings; 0 records (live); 1 records late');
 });
 
+/** Counts record fetches: started, open at once (the most), finished. */
+function countRecords() {
+  const n = { started: 0, open: 0, most: 0, done: 0 };
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (!String(input).startsWith('https://da-sc.')) return inner(input, init);
+    n.started += 1; n.open += 1; n.most = Math.max(n.most, n.open);
+    try { return await inner(input, init); } finally { n.open -= 1; n.done += 1; }
+  };
+  return n;
+}
+const manyRecords = (count) => ({ routes: { '/': Array.from({ length: count }, (_, i) => ({ selector: 'h1.t', path: `/r/item-${i}`, field: 'title', aue: 'text', sample: 'Start building' })) } });
+
+test('records: at most 6 fetched at a time, at most 100 per page view; the rest are counted in the header', async () => {
+  const w = world({ config: manyRecords(150), recordDelay: Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`/r/item-${i}`, 2])) });
+  w.env.RECORDS_BUDGET_MS = '5000';
+  const n = countRecords();
+  const res = await w.go('/', { headers: { Cookie: 'sid=1' } });
+  assert.equal(n.most, 6);
+  assert.equal(n.started, 100);
+  assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 150 bindings; 100 records (live); 50 records capped');
+});
+
+test('records that miss the budget keep loading after the page is sent (waitUntil), so the record cache fills', async () => {
+  const w = world({ config: manyRecords(8), recordDelay: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`/r/item-${i}`, 60])) });
+  w.env.RECORDS_BUDGET_MS = '20';
+  const n = countRecords();
+  const res = await w.go('/', { headers: { Cookie: 'sid=1' } });
+  assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 8 bindings; 0 records (live); 8 records late');
+  assert.equal(n.done, 8, 'every record fetch finished before the waitUntil promises settled');
+});
+
 test('the app\'s HTML is cached for anonymous GETs, never with a cookie or for preview', async () => {
   const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=300', Vary: 'Accept-Encoding' } }) });
   await w.go('/');
