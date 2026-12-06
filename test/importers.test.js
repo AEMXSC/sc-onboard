@@ -138,6 +138,26 @@ test('contentstack: field types, links, references, groups and select fields', (
   assert.equal(p.records.find((r) => r.title === 'Maya').data.photo, 'https://images.contentstack.io/maya.jpg');
 });
 
+test('merge: the CMS holds a split list\'s items: the crawl parent\'s references point at the CMS records', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ name: `Company ${i + 1}`, quote: `Quote number ${i + 1} from a happy customer` }));
+  const api = importObjects(new Map([['customer', items]]), site, { kind: 'json-api', label: 'api' });
+  const p = mergeImports(api, importDom(logoWall(20), site));
+  assert.deepEqual(validateProposal(p), []);
+  const host = p.records.find((r) => r.data.logos);
+  const customers = new Set(p.records.filter((r) => r.model === 'customer').map((r) => r.path));
+  assert.equal(host.data.logos.length, 20);
+  assert.ok(host.data.logos.every((x) => customers.has(x.logo)), JSON.stringify(host.data.logos[0]));
+});
+
+test('merge: a crawl model renamed for a CMS model\'s name keeps the references to it, and what follows it', () => {
+  const dom = importDom(logoWall(20), site);
+  const parent = dom.decisions.find((d) => d.follows).follows;
+  const api = importObjects(new Map([[parent, [{ name: 'Other', note: 'Unrelated' }]], ['logo2', [{ name: 'Else', note: 'Elsewhere' }]]]), site, { kind: 'json-api', label: 'api' });
+  const p = mergeImports(api, dom);
+  assert.deepEqual(validateProposal(p), []);
+  assert.equal(p.decisions.find((d) => d.model === 'logo2-2').follows, `${parent}-2`);
+});
+
 test('merge: what the page shows but the API lacks is added as a field from the page', () => {
   const api = importObjects(new Map([['product', [{ name: 'Boots', price: 119 }, { name: 'Feeder', price: 39.5 }]]]), site, { kind: 'json-api', label: 'api' });
   const dom = structuredClone(api);

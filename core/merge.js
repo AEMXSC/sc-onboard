@@ -67,6 +67,8 @@ export function mergeImports(api, dom) {
   const out = { ...api, sources: [...api.sources, ...dom.sources], models: [...api.models], records: [...api.records], bindings: [], decisions: [...api.decisions] };
   const taken = new Set(out.models.map((m) => m.name));
   const notes = new Map();
+  const moved = new Map(); // a crawl record's path → its path in the merge
+  const renamed = new Map(); // a crawl model's name → its name in the merge
 
   for (const dm of dom.models) {
     const apiName = pairs.get(dm.name);
@@ -77,9 +79,10 @@ export function mergeImports(api, dom) {
       let name = dm.name;
       for (let i = 2; taken.has(name); i += 1) name = `${dm.name}-${i}`;
       taken.add(name);
+      renamed.set(dm.name, name);
       const rename = (p) => (name === dm.name ? p : p.replace(`/${dm.folder}/`, `/${dm.folder}-${name}/`));
       out.models.push({ ...dm, name });
-      domRecords.forEach((r) => out.records.push({ ...r, model: name, path: rename(r.path) }));
+      domRecords.forEach((r) => { moved.set(r.path, rename(r.path)); out.records.push({ ...r, model: name, path: rename(r.path) }); });
       dom.bindings.filter((b) => domRecords.some((r) => r.path === b.path)).forEach((b) => out.bindings.push({ ...b, path: rename(b.path) }));
       if (domDecision) out.decisions.push({ ...domDecision, id: name, model: name, reason: `${domDecision.reason} Not in the CMS: hardcoded in the app.` });
       continue;
@@ -88,6 +91,7 @@ export function mergeImports(api, dom) {
     const leafMap = matchLeaves(domRecords, apiRecords);
     const kinds = new Map(leafKinds(api.models.find((m) => m.name === apiName).schema));
     const recordMap = new Map(domRecords.map((r) => [r.path, matchRecord(r, apiRecords)]));
+    recordMap.forEach((ar, path) => { if (ar) moved.set(path, ar.path); });
     for (const b of dom.bindings.filter((x) => recordMap.has(x.path))) {
       const ar = recordMap.get(b.path);
       const al = leafMap.get(leafName(b.field));
@@ -127,5 +131,9 @@ export function mergeImports(api, dom) {
     notes.set(apiName, dm.name);
   }
   out.decisions.push(...dom.decisions.filter((d) => !d.model));
+  // the crawl's records kept (after the API's): references to records the merge moved or replaced follow them
+  const relink = (v) => (Array.isArray(v) ? v.map(relink) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, relink(x)])) : moved.get(v) ?? v);
+  out.records.slice(api.records.length).forEach((r) => { r.data = relink(r.data); });
+  out.decisions = out.decisions.map((d) => (renamed.has(d.follows) ? { ...d, follows: renamed.get(d.follows) } : d));
   return out;
 }
