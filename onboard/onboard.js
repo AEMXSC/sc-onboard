@@ -313,8 +313,8 @@ function renderReport() {
     run.frontdoor && run.frontdoorErrors && h('p', { class: run.frontdoorErrors.day ? 'alert' : 'note' },
       `Front door errors in the last day: ${run.frontdoorErrors.day}`,
       run.frontdoorErrors.last ? ` (latest: ${run.frontdoorErrors.last.path}, ${run.frontdoorErrors.last.reason})` : ''),
-    run.drift && h('h3', {}, 'Drift'),
-    run.drift && driftPanel(run),
+    run.status === 'applied' && h('h3', {}, 'Drift'),
+    run.status === 'applied' && driftPanel(run),
     coverage.length > 0 && h('h3', {}, 'Marked for SC Studio, page by page'),
     coverage.length > 0 && h('table', { class: 'table' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', {}, 'Records'), h('th', {}, 'Fields'), h('th', {}, 'Measured'), h('th', {}, 'Missing, for example'))),
@@ -332,9 +332,11 @@ function renderReport() {
 
 /** What the app changed since the import (the daily check): take the app's text, or keep Experience Workspace's. */
 function driftPanel(run) {
-  const d = run.drift;
+  const d = run.drift ?? {};
   const changed = state.drift?.changed ?? [];
   return h('div', {},
+    h('p', { class: 'note' }, 'Each day at 06:00 UTC, the app is read again and compared with what was imported.',
+      !d.checking && h('button', { type: 'button', onclick: (e) => checkDrift(e.currentTarget) }, 'Check the app for changes now')),
     d.error && h('p', { class: 'alert' }, `The last drift check stopped: ${d.error}`),
     d.checking && h('p', { class: 'note' }, 'Checking the app for changes…'),
     d.at && h('p', { class: 'note' }, `Checked ${ago(d.at)}: ${d.changed} changed in the app since the import, ${d.missing} no longer found (the layout changed), ${d.editedInEw} edited in Experience Workspace (it wins).`),
@@ -345,6 +347,17 @@ function driftPanel(run) {
       h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'primary', onclick: (e) => resolveDrift(e.currentTarget, c, 'take') }, "Take the app's text"),
         h('button', { type: 'button', onclick: (e) => resolveDrift(e.currentTarget, c, 'keep') }, "Keep Experience Workspace's"))))));
+}
+
+/** Starts a drift check now (it reads the app again, so it takes a minute or two). */
+async function checkDrift(button) {
+  button.disabled = true;
+  try {
+    await api(`/api/runs/${state.current}/drift`, { method: 'POST' });
+  } catch (e) {
+    window.alert(`The check didn't start: ${e.message}`);
+  }
+  await refreshRun();
 }
 
 /** take: writes the app's text to the record with the person's own sign-in; keep: hides it until the app's text changes again. */
