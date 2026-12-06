@@ -67,6 +67,16 @@ test('compareToImport: changed, with the new text', () => {
   assert.deepEqual(r, { route: '/', path: '/r/hero', field: 'title', status: 'changed', was: 'Start building', now: 'Start growing' });
 });
 
+test('compareToImport: a removed section is missing, not changed: another binding\'s text, or an image, now at its selector', () => {
+  const story = { route: '/about', selector: 'main > section:nth-of-type(2) > p', path: '/r/about', field: 'story', aue: 'text', sample: 'Our story began in 1999' };
+  const contact = { route: '/contact', selector: 'main > p', path: '/r/contact', field: 'body', aue: 'text', sample: 'Contact us at our office downtown' };
+  const imported = { '/r/about': { story: story.sample }, '/r/contact': { body: contact.sample } };
+  const about = (...elements) => ({ routes: [{ route: '/about', elements }] });
+  assert.equal(compareToImport([story, contact], imported, about(el(story.selector, 'Contact us at our office downtown')), imported)[0].status, 'missing');
+  const img = { selector: story.selector, tag: 'img', kind: 'image', src: 'https://app.example/team.jpg', alt: 'Our team in 1999' };
+  assert.equal(compareToImport([story], imported, about(img), imported)[0].status, 'missing');
+});
+
 test('compareToImport: a short text that moved is the same, even with another text at its old selector', () => {
   const [r] = compareToImport([bind('title', 'Our story', 'nav > a:nth-of-type(1)')], {}, page(el('nav > a:nth-of-type(1)', 'New promo'), el('nav > a:nth-of-type(3)', 'Our story')), {});
   assert.equal(r.status, 'same');

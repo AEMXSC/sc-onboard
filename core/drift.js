@@ -28,7 +28,7 @@ const valueOf = (e) => (e.kind === 'image' ? e.alt : e.html ? cleanHtml(e.html) 
  * A record is edited in EW when it differs from the value written at import (imported: the
  * proposal's { path: data }). The element is found as the front door finds it: at its selector if
  * it still shows the sample, else by the sample's text anywhere on the page (it moved); another
- * text at the selector is a change.
+ * text at the selector is a change, unless it is another binding's text or an image (missing).
  */
 export function compareToImport(bindings, records, pageNow, imported) {
   const pages = new Map((pageNow?.routes ?? []).map((r) => [r.route, r.elements]));
@@ -43,6 +43,8 @@ export function compareToImport(bindings, records, pageNow, imported) {
     if ((at && shows(at)) || (plain(was).length >= 12 && els.some(shows))) return out;
     if (!at || !valueOf(at)) return { ...out, status: 'missing' };
     if (els.some(shows)) return out; // a short text that moved: another one now sits where it was
+    // a removed section: an image, or another binding's text, now sits at the selector
+    if (at.kind === 'image' || bindings.some((o) => o !== b && matches(valueOf(at), String(o.sample ?? '')))) return { ...out, status: 'missing' };
     return { ...out, status: 'changed', now: valueOf(at) };
   });
 }
