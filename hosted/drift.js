@@ -46,8 +46,9 @@ export class DriftWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     const { name } = event.payload;
     const env = this.env;
-    await step.do('check', ONCE, async () => {
-      try {
+    let error = null;
+    try {
+      await step.do('check', ONCE, async () => {
         const run = await readJson(env.RUNS, `runs/${name}/run.json`);
         const p = approved(await readJson(env.RUNS, `runs/${name}/proposal.json`));
         const bound = [...new Set(p.bindings.map((b) => b.route))];
@@ -61,14 +62,21 @@ export class DriftWorkflow extends WorkflowEntrypoint {
         const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
         const taken = (await readJson(env.RUNS, `runs/${name}/drift-taken.json`)) ?? {};
         await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now, Object.fromEntries(p.records.map((r) => [r.path, r.data])), taken), kept));
-      } catch (e) {
-        const run = await readJson(env.RUNS, `runs/${name}/run.json`);
-        const { checking, ...was } = run.drift ?? {};
-        run.drift = { ...was, error: e.message.slice(0, 500), errorAt: new Date().toISOString() };
-        await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
-      }
-    });
+      });
+    } catch (e) {
+      error = e.message;
+    }
+    // also when the check failed or died (a timeout): the run mustn't stay "checking"
+    await step.do('done', () => stopChecking(env, name, error));
   }
+}
+
+/** Ends a check: run.drift without `checking`, and with the error when it stopped. */
+async function stopChecking(env, name, error) {
+  const run = await readJson(env.RUNS, `runs/${name}/run.json`);
+  const { checking, ...was } = run.drift ?? {};
+  run.drift = error ? { ...was, error: error.slice(0, 500), errorAt: new Date().toISOString() } : was;
+  await env.RUNS.put(`runs/${name}/run.json`, JSON.stringify(run, null, 1));
 }
 
 /** Starts a drift check of an applied run (the daily cron, or POST /api/runs/:name/drift). */
@@ -81,7 +89,12 @@ export async function startDrift(env, name) {
   const { error, errorAt, ...was } = run.drift ?? {};
   run.drift = { ...was, checking: new Date().toISOString() };
   await env.RUNS.put(key, JSON.stringify(run, null, 1));
-  await env.DRIFT.create({ id: `drift-${name}-${Date.now()}`, params: { name } });
+  try {
+    await env.DRIFT.create({ id: `drift-${name}-${Date.now()}`, params: { name } });
+  } catch (e) {
+    await stopChecking(env, name, e.message);
+    throw e;
+  }
 }
 
 async function changeOf(env, name, { path, field } = {}) {
