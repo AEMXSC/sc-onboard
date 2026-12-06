@@ -142,6 +142,8 @@ export class OnboardWorkflow extends WorkflowEntrypoint {
 export class VerifyWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     const { name, host } = event.payload;
+    // Apply has just written the config: KV takes about 60 s to reach the other locations
+    await step.sleep('wait for the config to spread', '60 seconds');
     await step.do('verify', { retries: { limit: 0, delay: '1 second' }, timeout: '10 minutes' }, async () => {
       const config = await this.env.KV.get(`frontdoor:${host}`, 'json');
       const lines = await verifyCoverage(host, config?.routes ?? {}, { launch: () => launch(this.env.BROWSER), kv: this.env.KV })
