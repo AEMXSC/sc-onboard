@@ -8,7 +8,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { applyAll, checkExisting, planApply } from '../core/apply.js';
+import { applyAll, checkExisting, missingReferences, planApply } from '../core/apply.js';
 import { approved } from '../core/proposal.js';
 import { readJson, runDir } from './pipeline.mjs';
 
@@ -66,6 +66,10 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
   const { backups, conflicts } = await checkExisting(ops, fetchFn);
   if (conflicts.length && !overwrite) {
     throw new Error(`These models already exist with a different shape: ${conflicts.join(', ')}. Review them, then apply with overwrite.`);
+  }
+  const missing = await missingReferences(proposal, fetchFn);
+  if (missing.length) {
+    throw new Error(`These records reference records that aren't written and aren't in Experience Workspace (keep their models): ${missing.slice(0, 10).map((d) => `${d.from} → ${d.to}`).join(', ')}`);
   }
   let backupDir = null;
   if (Object.keys(backups).length) {

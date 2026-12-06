@@ -10,7 +10,7 @@
  *   publish   POST the same record URL (previews and publishes it, and reindexes it)
  *   index     POST https://sc-api.adobeaem.workers.dev/<tier>/<org>/<site>/query.json   once per site, only when asked
  */
-import { approved, validateProposal } from './proposal.js';
+import { approved, danglingReferences, validateProposal } from './proposal.js';
 import { leafKinds } from './schema-map.js';
 import { authorOrigin, damTarget, uploadToAem } from './aem-assets.js';
 
@@ -120,6 +120,23 @@ export function planApply(proposal, { publish = true, buildIndex = false, assets
     }
   }
   return ops;
+}
+
+/**
+ * The records Apply's writes would reference that it doesn't write and that aren't in Experience
+ * Workspace either: [{ from, to }]. Apply refuses those (a reference to nothing); a reference to a
+ * record already there is fine.
+ */
+export async function missingReferences(proposal, fetchFn, { timeoutMs = 15000 } = {}) {
+  const { org, site } = proposal.site;
+  const dangling = danglingReferences(proposal);
+  const there = new Map();
+  for (const to of new Set(dangling.map((d) => d.to))) {
+    const res = await fetchFn(`${SC_API}/source/${org}/${site}${to}.json`, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status !== 404 && !res.ok) throw new Error(`Checking the referenced record ${to} returned HTTP ${res.status}`);
+    there.set(to, res.ok);
+  }
+  return dangling.filter((d) => !there.get(d.to));
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);

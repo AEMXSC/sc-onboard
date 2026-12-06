@@ -136,18 +136,22 @@ export function validateProposal(p) {
     if (d.decision !== 'skip' && d.model && !models.has(d.model)) err(`decision "${d.id}": unknown model "${d.model}"`);
   }
 
-  // what apply writes can't reference a record it doesn't write
-  if (!errors.length) {
-    const a = approved(p);
-    const written = new Set(a.records.map((r) => r.path));
-    for (const r of a.records) {
-      for (const to of references(models.get(r.model), r.data)) if (!written.has(to)) err(`record "${r.path}" references "${to}", which isn't written`);
-    }
-  }
-
   const secrets = secretKeys(p);
   if (secrets.length) err(`credentials must never be in a proposal: ${secrets.join(', ')}`);
   return errors;
+}
+
+/**
+ * What Apply would write that references a record it doesn't write: [{ from, to }]. Not an error
+ * by itself (the record may already be in Experience Workspace): Apply checks (core/apply.js
+ * missingReferences), so a review or a run isn't refused for it.
+ */
+export function danglingReferences(p) {
+  const a = approved(p);
+  const models = new Map(a.models.map((m) => [m.name, m]));
+  const written = new Set(a.records.map((r) => r.path));
+  return a.records.flatMap((r) => (models.has(r.model) ? references(models.get(r.model), r.data) : [])
+    .filter((to) => !written.has(to)).map((to) => ({ from: r.path, to })));
 }
 
 /** The proposal after a person flips a decision: a skipped candidate's model, records and bindings drop out. */

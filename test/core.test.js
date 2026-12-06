@@ -3,8 +3,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { aemAdminUrl, assetFileName, checkExisting, imageValues, modelFromHtml, modelToHtml, planApply, runApply } from '../core/apply.js';
-import { approved, emptyProposal, slugify, validateProposal, withDecision } from '../core/proposal.js';
+import { aemAdminUrl, assetFileName, checkExisting, imageValues, missingReferences, modelFromHtml, modelToHtml, planApply, runApply } from '../core/apply.js';
+import { approved, danglingReferences, emptyProposal, slugify, validateProposal, withDecision } from '../core/proposal.js';
 import { aueType, kindOf, leafKinds, objectSchema, propertyFor } from '../core/schema-map.js';
 import { norm, score } from '../core/score.js';
 
@@ -105,14 +105,27 @@ test('proposal: skipping a candidate drops its model, records and bindings', () 
   assert.equal(approved(withDecision(proposalFromKey(), 'hero', 'singleton')).models.find((m) => m.name === 'hero').kind, 'singleton');
 });
 
-test('proposal: kept records that reference a record not written are refused, naming the paths', () => {
+test('proposal: skipping a referenced model is valid (a review or a run isn\'t refused for it); the references are listed', () => {
   const p = withDecision(proposalFromKey(), 'author', 'skip');
-  const errors = validateProposal(p).join('\n');
+  assert.deepEqual(validateProposal(p), []);
+  assert.ok(planApply(p).length);
   const authors = p.records.filter((r) => r.model === 'author').map((r) => r.path);
   const cited = authors.filter((a) => p.records.some((r) => r.model === 'post' && Object.values(r.data).includes(a)));
   assert.ok(cited.length);
-  for (const a of cited) assert.match(errors, new RegExp(`references "${a}", which isn't written`));
-  assert.throws(() => planApply(p), /which isn't written/);
+  assert.deepEqual([...new Set(danglingReferences(p).map((d) => d.to))].sort(), cited.sort());
+  assert.deepEqual(danglingReferences(proposalFromKey()), [], 'nothing dangles when every model is kept');
+});
+
+test('apply: a reference to a record already in EW goes ahead; a reference to nothing is refused', async () => {
+  const p = withDecision(proposalFromKey(), 'author', 'skip');
+  const [there, ...gone] = [...new Set(danglingReferences(p).map((d) => d.to))];
+  const asked = [];
+  const fetchFn = async (url, init) => { asked.push(init.method); return new Response(null, { status: url.endsWith(`${there}.json`) ? 200 : 404 }); };
+  const missing = await missingReferences(p, fetchFn);
+  assert.deepEqual([...new Set(missing.map((d) => d.to))].sort(), gone.sort());
+  assert.ok(missing.every((d) => d.from && d.to !== there));
+  assert.ok(asked.every((m) => m === 'HEAD'));
+  await assert.rejects(missingReferences(p, async () => new Response(null, { status: 500 })), /HTTP 500/);
 });
 
 test('slugify', () => {
