@@ -12,7 +12,7 @@
     "serve": "node runner/cli.mjs serve"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.15"
   },
   "dependencies": {
     "playwright": "^1.65.1"
