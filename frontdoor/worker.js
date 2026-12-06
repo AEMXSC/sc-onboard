@@ -157,7 +157,7 @@ const COVERAGE_EVERY_MS = 60_000;
  * One page's coverage: of the records and SC Studio fields its marks expect, how many the browser
  * marked. A field is expected when MARK marks it (a top-level field with an aue type). foundPaths:
  * the data-content-path values on the page; foundFields: [record path, field] of each data-aue-prop.
- * missing: the first 50 fields not found, as "<record path>/<field>". Runs in the browser too (MARK).
+ * missing: the first 50 fields not found, as "<record path>/<field>".
  */
 export function coverageOf(marks, foundPaths, foundFields) {
   const paths = new Set(foundPaths);
@@ -189,8 +189,10 @@ export async function saveCoverage(kv, host, route, c) {
 }
 
 /**
- * The browser's coverage beacon (POST from MARK): kept only for this host's routes with bindings, at
- * most one write per route per COVERAGE_EVERY_MS (KV takes about one write a second per key).
+ * The browser's coverage beacon (POST from MARK: the record paths and [path, field] pairs it marked):
+ * counted against this host's route's bindings (coverageOf), so it can't claim more than they expect;
+ * only for routes with bindings, at most one write per route per COVERAGE_EVERY_MS (KV takes about
+ * one write a second per key).
  */
 async function receiveCoverage(request, env, url) {
   const answer = (status) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -205,10 +207,12 @@ async function receiveCoverage(request, env, url) {
   try { body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return answer(400); }
   const route = String(body?.path ?? '').replace(/\/+$/, '') || '/';
   const config = await configFor(url.host, env);
-  if (!config?.routes?.[route]?.length) return answer(403);
+  const bindings = config?.routes?.[route];
+  if (!bindings?.length) return answer(403);
   const last = await env.KV.get(coverageKey(url.host, route), 'json');
   if (last && Date.now() - Date.parse(last.at) < COVERAGE_EVERY_MS) return answer(204);
-  await saveCoverage(env.KV, url.host, route, body);
+  const list = (x) => (Array.isArray(x) ? x : []);
+  await saveCoverage(env.KV, url.host, route, coverageOf(bindings, list(body.paths), list(body.fields).filter(Array.isArray)));
   return answer(204);
 }
 
@@ -257,10 +261,10 @@ if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('da
 if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
 else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val))el.innerHTML=val;else el.textContent=val;}}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
-const cov=${coverageOf};const route=d.dataset.route;
+const route=d.dataset.route;
 const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon||(location.pathname.replace(/\/+$/,'')||'/')!==route)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
-const c=cov(v,[...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path')),[...document.querySelectorAll('[data-aue-prop]')].map((e)=>[rec(e),e.getAttribute('data-aue-prop')]));
-navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,...c}));}catch(e){}};
+const paths=[...new Set([...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path')))],fields=[...document.querySelectorAll('[data-aue-prop]')].map((e)=>[rec(e),e.getAttribute('data-aue-prop')]);
+navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,paths,fields}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
