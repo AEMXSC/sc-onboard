@@ -122,6 +122,12 @@ export function planApply(proposal, { publish = true, buildIndex = false, assets
   return ops;
 }
 
+/** An image left at the app's URL (not copied): written as is, and said so. */
+function keptImage(o, status, log, why) {
+  log(`kept ${status} ${o.label}: ${why}; the record keeps the app's URL`);
+  return { label: o.label, status, ok: true, kept: o.from };
+}
+
 /**
  * The records Apply's writes would reference that it doesn't write and that aren't in Experience
  * Workspace either: [{ from, to }]. Apply refuses those (a reference to nothing); a reference to a
@@ -206,9 +212,8 @@ export async function runApply(ops, fetchFn, { log = () => {}, download = fetch,
     if (o.op === 'asset') {
       const src = await download(o.from);
       if (!src.ok) {
-        results.push({ label: o.label, status: src.status, ok: false });
-        log(`FAIL ${src.status} downloading ${o.from}`);
-        break;
+        results.push(keptImage(o, src.status, log, `the app answered ${src.status}`));
+        continue;
       }
       const body = new FormData();
       body.append('data', new Blob([await src.arrayBuffer()], { type: src.headers.get('content-type') ?? 'image/jpeg' }));
@@ -225,6 +230,11 @@ export async function runApply(ops, fetchFn, { log = () => {}, download = fetch,
       init = { method: 'POST' };
     }
     const res = await fetchFn(o.url, init);
+    // an image EW won't take (an SVG, a type it refuses): the record keeps the app's URL
+    if (o.op === 'asset' && res.status >= 400 && res.status < 500 && ![401, 403].includes(res.status)) {
+      results.push(keptImage(o, res.status, log, `Experience Workspace answered ${res.status}`));
+      continue;
+    }
     if (o.op === 'asset' && res.ok) {
       // EW's own address needs a sign-in (an org with access control answers 401). Publishing the
       // image puts it on the public media bus; the record holds that address.

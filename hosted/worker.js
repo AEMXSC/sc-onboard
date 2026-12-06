@@ -411,7 +411,10 @@ async function apply(request, env, name, token) {
   const indexOps = new Set(ops.filter((o) => o.op === 'index').map((o) => o.label));
   const needed = ops.filter((o) => !indexOps.has(o.label)).length;
   const ok = results.filter((r) => !indexOps.has(r.label)).length === needed && results.filter((r) => !indexOps.has(r.label)).every((r) => r.ok);
-  const warnings = results.filter((r) => indexOps.has(r.label) && !r.ok).map((r) => `${r.status} ${r.label}: try Write again later; the records, the front door and SC Studio work without it`);
+  const warnings = [
+    ...results.filter((r) => indexOps.has(r.label) && !r.ok).map((r) => `${r.status} ${r.label}: try Write again later; the records, the front door and SC Studio work without it`),
+    ...results.filter((r) => r.kept).map((r) => `${r.status} ${r.label}: not copied, the record keeps the app's URL`),
+  ];
   // the front door: this site's app and its Edge Delivery pages on one domain, editable in SC Studio
   const host = `${proposal.site.site}.${env.FRONTDOOR_DOMAIN}`;
   if (ok) {

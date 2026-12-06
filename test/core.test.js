@@ -246,6 +246,28 @@ test('apply: images are copied into each record media folder and the record poin
   assert.equal(doc.data.xname, 'Cedar Raised Garden Bed', 'other fields untouched');
 });
 
+test('apply: an image EW refuses (an SVG) or the app can\'t serve keeps the app\'s URL, and the rest is written', async () => {
+  const p = proposalFromKey();
+  const ops = planApply(p, { publish: false });
+  const assets = ops.filter((o) => o.op === 'asset');
+  const [refused, gone] = assets;
+  const written = new Map();
+  const ew = async (url, init) => {
+    if (init.method === 'PUT') written.set(url, JSON.parse(init.body));
+    if (url === refused.url) return new Response('unsupported type', { status: 400 });
+    if (init.body instanceof FormData && !url.endsWith('.html')) return Response.json({ source: { contentUrl: `https://content.da.live${new URL(url).pathname}` } }, { status: 201 });
+    return new Response('', { status: 201 });
+  };
+  const download = async (u) => (u === gone.from ? new Response('', { status: 404 }) : new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/svg+xml' } }));
+  const results = await runApply(ops, ew, { download });
+  assert.equal(results.length, ops.length, 'nothing stopped');
+  assert.ok(results.every((r) => r.ok));
+  assert.deepEqual(results.filter((r) => r.kept).map((r) => [r.label, r.status]), [[refused.label, 400], [gone.label, 404]]);
+  const doc = written.get(ops.find((o) => o.op === 'record' && o.label === `record ${refused.record}`).url);
+  assert.ok(JSON.stringify(doc.data).includes(refused.from), 'the record keeps the app\'s URL for the refused image');
+  await assert.rejects(runApply([{ ...refused }], async () => new Response('', { status: 401 }), { download }), /401/);
+});
+
 test('refine: a patch renames models and fields everywhere, and unsafe changes are ignored', async () => {
   const { applyPatch, summarize } = await import('../core/refine.js');
   const p = proposalFromKey();
