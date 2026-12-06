@@ -7,9 +7,14 @@ import { compareToImport, driftKey, driftReport, dueRuns, safeToTake } from '../
 // hosted/drift.js runs on Workers: stand in for its cloudflare: and browser imports
 const WORKERS = `data:text/javascript,${encodeURIComponent('export class WorkflowEntrypoint {} export const launch = () => {};')}`;
 registerHooks({ resolve: (s, c, next) => (['cloudflare:workers', '@cloudflare/playwright'].includes(s) ? { url: WORKERS, shortCircuit: true } : next(s, c)) });
-const { DriftWorkflow, startDrift, takeChange } = await import('../hosted/drift.js');
+const { DriftWorkflow, readTaken, startDrift, takeChange } = await import('../hosted/drift.js');
 /** An R2 bucket in memory: { key: text }. */
-const bucket = (files) => ({ files, get: async (k) => (k in files ? { json: async () => JSON.parse(files[k]) } : null), put: async (k, v) => { files[k] = v; } });
+const bucket = (files) => ({
+  files,
+  get: async (k) => (k in files ? { json: async () => JSON.parse(files[k]) } : null),
+  put: async (k, v) => { files[k] = v; },
+  list: async ({ prefix }) => ({ objects: Object.keys(files).filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
+});
 
 const bind = (field, sample, selector) => ({ route: '/', selector, path: '/r/hero', field, aue: 'text', sample });
 const page = (...elements) => ({ routes: [{ route: '/', elements }] });
@@ -60,7 +65,7 @@ test('takeChange: the taken text becomes the field\'s baseline, so the next chan
   });
   const fetchFn = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ metadata: {}, data: records['/r/hero'] }), json: async () => ({}) });
   await takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field: 'title' });
-  const taken = JSON.parse(RUNS.files['runs/x/drift-taken.json']);
+  const taken = await readTaken({ RUNS }, 'x');
   const after = { '/r/hero': { ...records['/r/hero'], title: 'Start growing' } };
   const check = (text) => compareToImport([bind('title', 'Start building', 'main > h1')], after, page(el('main > h1', text)), records, taken)[0];
   assert.equal(check('Start growing').status, 'same');
@@ -131,6 +136,23 @@ test('driftReport: only changes count as drift; a kept change stays hidden until
   const kept = [driftKey({ path: '/r/a', field: 'title', now: 'A2' }), driftKey({ path: '/r/b', field: 'title', now: 'B1' })];
   const r = driftReport(results, kept, '2026-12-05T06:00:00.000Z');
   assert.deepEqual(r, { at: '2026-12-05T06:00:00.000Z', changed: [{ route: '/', path: '/r/b', field: 'title', was: 'B', now: 'B2' }], missing: 1, editedInEw: 1 });
+});
+
+test('takeChange: two Takes at once, on different fields, both become baselines', async () => {
+  const change = (field, was, now) => ({ route: '/', path: '/r/hero', field, was, now });
+  const RUNS = bucket({
+    'runs/x/run.json': '{}',
+    'runs/x/proposal.json': JSON.stringify({ site: { org: 'acme', site: 'web' }, records: [{ path: '/r/hero', data: records['/r/hero'] }] }),
+    'runs/x/drift.json': JSON.stringify({ changed: [change('title', 'Start building', 'Start growing'), change('lede', records['/r/hero'].lede, 'Tools for every yard')] }),
+  });
+  let data = records['/r/hero'];
+  const fetchFn = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ metadata: {}, data }), json: async () => ({}) });
+  await Promise.all(['title', 'lede'].map((field) => takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field })));
+  // the record now holds both taken texts: Take refuses (409) any field whose baseline was lost
+  data = { title: 'Start growing', lede: 'Tools for every yard' };
+  RUNS.files['runs/x/drift.json'] = JSON.stringify({ changed: [change('title', 'Start growing', 'Start sowing'), change('lede', 'Tools for every yard', 'Tools for every field')] });
+  for (const field of ['title', 'lede']) await takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field });
+  assert.deepEqual(await readTaken({ RUNS }, 'x'), { '/r/hero|title': 'Start sowing', '/r/hero|lede': 'Tools for every field' });
 });
 
 test('startDrift: a start that fails doesn\'t leave the run checking, and says why', async () => {
