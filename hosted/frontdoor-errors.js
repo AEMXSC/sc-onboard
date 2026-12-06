@@ -7,6 +7,7 @@ const KEEP = 50;
 const EVERY_MS = 10_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_BODY = 2000;
+const MAX_LENGTH = 4 * 1024; // Content-Length, checked before the body is read
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const clip = (v, n) => String(v ?? '').slice(0, n);
@@ -14,6 +15,9 @@ export const errorsKey = (host) => `frontdoor-errors:${host}`;
 
 /** Records one report. now: for tests. */
 export async function recordFrontdoorError(request, env, now = Date.now()) {
+  // without a Content-Length, a chunked body would be read whole
+  const length = request.headers.get('Content-Length');
+  if (length == null || !(Number(length) <= MAX_LENGTH)) return json({ error: 'Too large' }, 413);
   const text = await request.text();
   if (text.length > MAX_BODY) return json({ error: 'Too large' }, 413);
   let body;

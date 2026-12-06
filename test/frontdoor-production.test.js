@@ -440,7 +440,10 @@ test('verifyCoverage: a page that didn\'t load (not OK, or served as it came aft
 test('frontdoor-errors: only for front door hosts, one write per 10 s, the last 50 kept', async () => {
   const kv = new Map([[`frontdoor:${HOST}`, '{}']]);
   const env = { KV: { get: async (k, type) => { const v = kv.get(k); return v == null ? null : type === 'json' ? JSON.parse(v) : v; }, put: async (k, v) => { kv.set(k, v); } } };
-  const post = (body, now) => recordFrontdoorError(new Request('https://runner.test/api/frontdoor-errors', { method: 'POST', body: JSON.stringify(body) }), env, now);
+  const post = (body, now) => {
+    const text = JSON.stringify(body);
+    return recordFrontdoorError(new Request('https://runner.test/api/frontdoor-errors', { method: 'POST', body: text, headers: { 'Content-Length': String(Buffer.byteLength(text)) } }), env, now);
+  };
   const t0 = Date.parse('2026-12-05T12:00:00Z');
   assert.equal((await post({ host: 'evil.example', path: '/', reason: 'x' }, t0)).status, 403);
   assert.equal((await post({ host: HOST, path: '/', reason: 'boom', at: 'x' }, t0)).status, 202);
@@ -454,4 +457,14 @@ test('frontdoor-errors: only for front door hosts, one write per 10 s, the last 
   const summary = await frontdoorErrors(env, HOST, t0 + 2 * 24 * 60 * 60 * 1000);
   assert.equal(summary.day, 0, 'older than a day');
   assert.equal((await frontdoorErrors(env, HOST, t0 + 700_000)).day, 50);
+});
+
+test('frontdoor-errors: 413 before reading, without a Content-Length or over 4 KB', async () => {
+  const env = { KV: { get: async () => '{}', put: async () => {} } };
+  const text = JSON.stringify({ host: HOST, path: '/', reason: 'x' });
+  for (const headers of [{}, { 'Content-Length': String(4 * 1024 + 1) }]) {
+    const req = new Request('https://runner.test/api/frontdoor-errors', { method: 'POST', body: text, headers });
+    assert.equal((await recordFrontdoorError(req, env)).status, 413);
+    assert.equal(req.bodyUsed, false, 'the body was not read');
+  }
 });
