@@ -6,7 +6,7 @@
  *   takeChange     the person's "Take the app's text": write it to the record and preview it, with
  *                  Apply's record and publish writes (core/apply.js; publish previews and publishes),
  *                  with their own sign-in. Nothing else here writes to EW. What it wrote is the field's
- *                  baseline from then on (drift-taken.json), in place of the import value.
+ *                  baseline from then on (drift-taken/, one object per field), in place of the import value.
  *   keepChange     "Keep Experience Workspace's": hidden until the app's text changes again
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
@@ -23,6 +23,20 @@ const BUSY_MS = 20 * 60 * 1000; // a check marked as running longer than this ha
 const readJson = async (bucket, key) => { const o = await bucket.get(key); return o ? o.json() : null; };
 const r2Store = (bucket, prefix) => ({ put: (key, data) => bucket.put(`${prefix}/${key}`, data) });
 const fail = (message, status) => Object.assign(new Error(message), { status });
+// what Take wrote, one object per field: two Takes at once can't lose one
+const takenFolder = (name) => `runs/${name}/drift-taken/`;
+const takenKey = (name, field) => `${takenFolder(name)}${encodeURIComponent(field)}.json`;
+
+/** The values Take wrote: { 'path|field': value }. */
+export async function readTaken(env, name) {
+  const prefix = takenFolder(name);
+  const taken = {};
+  for (let page = { truncated: true }; page.truncated;) {
+    page = await env.RUNS.list({ prefix, cursor: page.cursor });
+    await Promise.all(page.objects.map(async ({ key }) => { taken[decodeURIComponent(key.slice(prefix.length, -'.json'.length))] = await readJson(env.RUNS, key); }));
+  }
+  return taken;
+}
 
 /** The published records, by path. One that isn't published (or can't be read) is left out. */
 async function liveRecords({ org, site }, paths) {
@@ -60,7 +74,7 @@ export class DriftWorkflow extends WorkflowEntrypoint {
         });
         const records = await liveRecords(p.site, [...new Set(p.bindings.map((b) => b.path))]);
         const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
-        const taken = (await readJson(env.RUNS, `runs/${name}/drift-taken.json`)) ?? {};
+        const taken = await readTaken(env, name);
         await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now, Object.fromEntries(p.records.map((r) => [r.path, r.data])), taken), kept));
       });
     } catch (e) {
@@ -114,9 +128,8 @@ export async function takeChange(env, name, fetchFn, input) {
   const text = await res.text();
   const doc = JSON.parse(text);
   if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
-  const taken = (await readJson(env.RUNS, `runs/${name}/drift-taken.json`)) ?? {};
-  const key = `${c.path}|${c.field}`;
-  if (!safeToTake(valueAt(doc.data, c.field), taken[key] ?? valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
+  const key = takenKey(name, `${c.path}|${c.field}`);
+  if (!safeToTake(valueAt(doc.data, c.field), (await readJson(env.RUNS, key)) ?? valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
   await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
   const log = [];
   const results = await runApply([
@@ -124,7 +137,7 @@ export async function takeChange(env, name, fetchFn, input) {
     { op: 'publish', label: `publish ${c.path}`, url },
   ], fetchFn, { log: (l) => log.push(l) });
   if (results.length !== 2 || results.some((r) => !r.ok)) throw fail(`The write stopped: ${log.at(-1) ?? 'no answer'}`, 400);
-  await env.RUNS.put(`runs/${name}/drift-taken.json`, JSON.stringify({ ...taken, [key]: c.now }));
+  await env.RUNS.put(key, JSON.stringify(c.now));
   await saveDrift(env, name, { ...report, changed: report.changed.filter((x) => x !== c) });
   return { ok: true, log };
 }
