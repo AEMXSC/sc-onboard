@@ -29,4 +29,7 @@ Every task:
 | [06](06-review-fixes-drift-split.md) | Review fixes: drift's Take, removed sections, split lists' decisions |
 | [07](07-review-fixes-front-door-crawl.md) | Review fixes: front door cache, redirects, record limits, crawl reloads, coverage |
 
-06 and 07 touch different files and can run side by side. Deploy only after both are merged.
+| [08](08-review-fixes-take-merge.md) | Review fixes: concurrent Takes, retrying a Take, the CMS merge's references and schemas, where the reference guard runs |
+
+06 and 07 touch different files and can run side by side. The front door is deployed with 07. The
+runner (`hosted/`) waits for 08.
