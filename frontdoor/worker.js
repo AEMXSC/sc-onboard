@@ -13,7 +13,8 @@
  *   - keeps links on the front door's domain
  *   - fails open: on any error the app's page is served as it came (X-SC-Frontdoor-Error says why,
  *     and the error is posted to the runner at RUNNER_URL); records that miss the time budget
- *     (RECORDS_BUDGET_MS, 300 ms) are left out, so the page shows the app's own text
+ *     (RECORDS_BUDGET_MS, 300 ms), or are past MAX_RECORDS (100) on a page, are left out, so the page
+ *     shows the app's own text
  *   - caches the app's HTML for 60 s for anonymous page GETs (no Cookie, no Authorization, not
  *     ?tier=preview, not htmx/PJAX/Inertia/XHR), unless the app's Cache-Control says private,
  *     no-store or no-cache, or it has a Vary other than Accept-Encoding
@@ -25,6 +26,8 @@
  */
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
 const RECORDS_MS = 300;
+const RECORDS_AT_ONCE = 6;
+const MAX_RECORDS = 100; // per page view: Workers limit subrequests and open connections
 const HTML_CACHE_S = 60;
 const BRIDGE = 'https://main--sc-studio--aemxsc.aem.live/bridge.js';
 const EDS_CODE = /^\/(scripts|styles|blocks|icons|fonts|widgets)\/|^\/media_[0-9a-f]+|^\/(nav|footer)\.plain\.html|^\/fragments\//;
@@ -65,20 +68,27 @@ export async function withBudget(promises, ms) {
 }
 
 /**
- * The published (or previewed) records a page shows: { data: { path: data }, late }. Missing
- * records, and those that miss the budget, are left out.
+ * The published (or previewed) records a page shows: { data: { path: data }, late, capped }. At
+ * most RECORDS_AT_ONCE are fetched at a time, and MAX_RECORDS per page view; missing records, those
+ * that miss the budget and those past the cap are left out.
  */
-async function records(site, paths, tier, ms) {
+async function records(site, paths, tier, ms, ctx) {
   const [org, name] = site.split('/');
   const one = async (path) => {
     const url = `${DA_SC}/${tier}/${org}/${name}${path.split('/').map(encodeURIComponent).join('/')}`;
     const res = await fetch(url, tier === 'live' ? { cf: { cacheTtl: 30, cacheEverything: true } } : {});
     return res.ok ? (await res.json()).data : undefined;
   };
-  const { values, late } = await withBudget(paths.map(one), ms);
+  const kept = paths.slice(0, MAX_RECORDS);
+  // RECORDS_AT_ONCE lanes: each fetch starts once the one RECORDS_AT_ONCE before it has settled
+  const fetches = [];
+  kept.forEach((p, i) => { fetches[i] = (i < RECORDS_AT_ONCE ? Promise.resolve() : fetches[i - RECORDS_AT_ONCE].catch(() => {})).then(() => one(p)); });
+  const { values, late } = await withBudget(fetches, ms);
+  // late ones finish after the page is sent, so the 30 s record cache is warm for the next view
+  if (late) ctx?.waitUntil?.(Promise.allSettled(fetches));
   const data = {};
-  paths.forEach((p, i) => { if (values[i] !== undefined) data[p] = values[i]; });
-  return { data, late };
+  kept.forEach((p, i) => { if (values[i] !== undefined) data[p] = values[i]; });
+  return { data, late, capped: paths.length - kept.length };
 }
 
 /** May the app's HTML for this request come from (and go to) the cache? Only anonymous page GETs. */
@@ -356,12 +366,12 @@ function report(env, ctx, url, reason) {
 }
 
 /** An app page: its records' values at the edge, and the marks for SC Studio, added in the browser. */
-async function markApp(rewriter, { config, url, env, headers }) {
+async function markApp(rewriter, { config, url, env, ctx, headers }) {
   const route = url.pathname.replace(/\/+$/, '') || '/';
   const bindings = config.routes?.[route] ?? [];
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
-  const { data, late } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget);
+  const { data, late, capped } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget, ctx);
   const marks = [];
   rewriter = rewriter.on('head', {
     element(head) {
@@ -396,7 +406,7 @@ async function markApp(rewriter, { config, url, env, headers }) {
       body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
     },
   });
-  headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})${late ? `; ${late} records late` : ''}`);
+  headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})${late ? `; ${late} records late` : ''}${capped ? `; ${capped} records capped` : ''}`);
   headers.set('Cache-Control', 'no-store');
   return rewriter;
 }
@@ -415,7 +425,7 @@ function baseHeaders(upstream, { url, config, eds, origin }) {
 }
 
 /** The app's (or Edge Delivery's) response as the front door serves it. bytes: the HTML, read whole. */
-async function present({ env, url, config, eds, origin, upstream, bytes, hit }) {
+async function present({ env, ctx, url, config, eds, origin, upstream, bytes, hit }) {
   const headers = baseHeaders(upstream, { url, config, eds, origin });
   const init = { status: upstream.status, statusText: upstream.statusText, headers };
   if (bytes == null) return new Response(upstream.body, init);
@@ -423,7 +433,7 @@ async function present({ env, url, config, eds, origin, upstream, bytes, hit }) 
   const problems = [];
   let rewriter = keepLinksHere(guarded(new HTMLRewriter(), problems), [new URL(config.origin).origin, config.eds?.origin].filter(Boolean), url.origin);
   // EDS pages are edited in Experience Workspace's own editor
-  if (!eds) rewriter = await markApp(rewriter, { config, url, env, headers });
+  if (!eds) rewriter = await markApp(rewriter, { config, url, env, ctx, headers });
   if (hit) headers.set('X-SC-Frontdoor', `${headers.get('X-SC-Frontdoor')}; cached`);
   headers.delete('Content-Length');
   const out = await rewriter.transform(new Response(bytes, init)).arrayBuffer();
@@ -478,7 +488,7 @@ export default {
       if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie') && storable(upstream)) {
         ctx?.waitUntil?.(Promise.resolve().then(() => cache.put(cacheKey, forCache(bytes, upstream))).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
       }
-      return await present({ env, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
+      return await present({ env, ctx, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
     } catch (e) {
       const reason = reasonOf(e);
       report(env, ctx, url, reason);
