@@ -155,7 +155,7 @@ test('records that miss the budget are left out and counted in the header', asyn
 });
 
 test('the app\'s HTML is cached for anonymous GETs, never with a cookie or for preview', async () => {
-  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private, no-store' } }) });
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=300', Vary: 'Accept-Encoding' } }) });
   await w.go('/');
   const again = await w.go('/');
   assert.equal(w.appCalls().length, 1, 'the second request came from the cache');
@@ -166,6 +166,44 @@ test('the app\'s HTML is cached for anonymous GETs, never with a cookie or for p
   await w.go('/?tier=preview');
   assert.equal(w.appCalls().length, 3);
   assert.equal(w.store.size, 1);
+});
+
+test('a page the app marks private, no-store is not cached', async () => {
+  const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private, no-store' } }) });
+  await w.go('/');
+  const again = await w.go('/');
+  assert.equal(w.appCalls().length, 2, 'the second request went to the app');
+  assert.doesNotMatch(again.headers.get('X-SC-Frontdoor'), /cached/);
+  assert.equal(w.store.size, 0);
+});
+
+for (const headers of [{ 'Cache-Control': 'private' }, { 'Cache-Control': 'no-store' }, { 'Cache-Control': 'no-cache' }, { Vary: 'Accept-Language' }, { Vary: 'Accept-Encoding, Cookie' }]) {
+  test(`not cached: the app's ${Object.entries(headers)[0].join(': ')}`, async () => {
+    const w = world({ app: () => new Response(PAGE, { headers: { 'Content-Type': 'text/html', ...headers } }) });
+    await w.go('/');
+    await w.go('/');
+    assert.equal(w.appCalls().length, 2);
+    assert.equal(w.store.size, 0);
+  });
+}
+
+for (const headers of [{ 'HX-Request': 'true' }, { 'X-Requested-With': 'XMLHttpRequest' }, { 'X-PJAX': 'true' }, { 'X-Inertia': 'true' }, { Accept: 'application/json' }]) {
+  test(`the cache is not used for a request with ${Object.entries(headers)[0].join(': ')}`, async () => {
+    const w = world();
+    await w.go('/', { headers });
+    await w.go('/');
+    await w.go('/', { headers });
+    assert.equal(w.appCalls().length, 3, 'its answer is not kept, and the full page is not served to it');
+    assert.equal(w.store.size, 1);
+  });
+}
+
+test('the cache is used for a browser\'s page request (Accept includes text/html)', async () => {
+  const w = world();
+  const headers = { Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
+  await w.go('/', { headers });
+  await w.go('/', { headers });
+  assert.equal(w.appCalls().length, 1);
 });
 
 test('a page that sets a cookie is not cached', async () => {

@@ -14,7 +14,9 @@
  *   - fails open: on any error the app's page is served as it came (X-SC-Frontdoor-Error says why,
  *     and the error is posted to the runner at RUNNER_URL); records that miss the time budget
  *     (RECORDS_BUDGET_MS, 300 ms) are left out, so the page shows the app's own text
- *   - caches the app's HTML for 60 s for anonymous GETs (no Cookie, no Authorization, not ?tier=preview)
+ *   - caches the app's HTML for 60 s for anonymous page GETs (no Cookie, no Authorization, not
+ *     ?tier=preview, not htmx/PJAX/Inertia/XHR), unless the app's Cache-Control says private,
+ *     no-store or no-cache, or it has a Vary other than Accept-Encoding
  *   - keeps the copy out of search (X-Robots-Tag: noindex, nofollow) unless the site's config has
  *     indexable: true (set by a maintainer in KV, per site)
  *   - measures coverage: once marking settles, the browser posts the records and fields it marked
@@ -84,8 +86,15 @@ export function cacheable(request) {
   if (request.method !== 'GET') return false;
   const h = request.headers;
   if (h.has('Cookie') || h.has('Authorization') || h.has('RSC') || h.has('Next-Router-State-Tree')) return false;
+  // htmx, PJAX, Inertia and fetch() ask for a fragment or data, not the page
+  if (['HX-Request', 'X-Requested-With', 'X-PJAX', 'X-Inertia'].some((n) => h.has(n))) return false;
+  if (h.has('Accept') && !h.get('Accept').includes('text/html')) return false;
   return new URL(request.url).searchParams.get('tier') !== 'preview';
 }
+
+/** May the cache keep the app's answer? Not when the app says not to, or when it varies on more than its encoding. */
+const storable = (upstream) => !/\b(private|no-store|no-cache)\b/i.test(upstream.headers.get('Cache-Control') ?? '')
+  && (upstream.headers.get('Vary') ?? '').split(',').every((v) => !v.trim() || v.trim().toLowerCase() === 'accept-encoding');
 
 /** X-Robots-Tag for a site: a demo copy stays out of search unless a maintainer marked it indexable. */
 export const robotsHeader = (config) => (config?.indexable === true ? null : 'noindex, nofollow');
@@ -464,7 +473,7 @@ export default {
     let bytes = null;
     try {
       if (html) bytes = await upstream.arrayBuffer();
-      if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie')) {
+      if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie') && storable(upstream)) {
         ctx?.waitUntil?.(cache.put(cacheKey, forCache(bytes, upstream)).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
       }
       return await present({ env, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
