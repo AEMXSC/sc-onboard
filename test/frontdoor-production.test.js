@@ -377,7 +377,7 @@ test('verifyCoverage: each bound route in the browser until its marks stop growi
   const idle = [];
   const visited = [];
   const page = () => ({
-    goto: async (u) => { visited.push(u); if (u.endsWith('/broken')) throw new Error('net::ERR_NAME_NOT_RESOLVED\nmore'); },
+    goto: async (u) => { visited.push(u); if (u.endsWith('/broken')) throw new Error('net::ERR_NAME_NOT_RESOLVED\nmore'); return { ok: () => true, status: () => 200, headers: () => ({}) }; },
     evaluate: async (fn) => (fn.name === 'markedCount' ? counts.shift() : { paths: ['/r/hero'], fields: [['/r/hero', 'title']] }),
     waitForLoadState: async (state) => { idle.push(state); },
     waitForTimeout: async () => {},
@@ -395,6 +395,30 @@ test('verifyCoverage: each bound route in the browser until its marks stop growi
   assert.equal(puts[0][0], `coverage:${HOST}:/`);
   assert.deepEqual(puts[0][1].fields, { found: 1, expected: 2 });
   assert.ok(closed);
+});
+
+test('verifyCoverage: a page that didn\'t load (not OK, or served as it came after an error) saves nothing', async () => {
+  const puts = [];
+  const kv = { put: async (k, v) => { puts.push([k, JSON.parse(v)]); } };
+  const answers = {
+    '/missing': { ok: () => false, status: () => 404, headers: () => ({}) },
+    '/failed': { ok: () => true, status: () => 200, headers: () => ({ 'x-sc-frontdoor-error': 'cannot rewrite h1.t' }) },
+  };
+  const page = () => {
+    let route;
+    return {
+      goto: async (u) => { route = new URL(u).pathname; return answers[route]; },
+      evaluate: async (fn) => (fn.name === 'markedCount' ? 0 : { paths: [], fields: [] }),
+      waitForLoadState: async () => {},
+      waitForTimeout: async () => {},
+      close: async () => {},
+    };
+  };
+  const browser = { newPage: async () => page(), close: async () => {} };
+  const bound = [{ path: '/r/hero', field: 'title', aue: 'text' }];
+  const lines = await verifyCoverage(HOST, { '/missing': bound, '/failed': bound }, { launch: async () => browser, kv });
+  assert.deepEqual(lines, ["coverage /missing: couldn't check (HTTP 404)", "coverage /failed: couldn't check (HTTP 200)"]);
+  assert.equal(puts.length, 0);
 });
 
 test('frontdoor-errors: only for front door hosts, one write per 10 s, the last 50 kept', async () => {

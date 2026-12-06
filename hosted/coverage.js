@@ -35,7 +35,12 @@ export async function verifyCoverage(host, routes, { launch, kv }) {
       if (!bindings.length) continue;
       const page = await browser.newPage();
       try {
-        await page.goto(`https://${host}${route}`, { waitUntil: 'load', timeout: 30000 });
+        const res = await page.goto(`https://${host}${route}`, { waitUntil: 'load', timeout: 30000 });
+        // not served (no config yet, an error) or served as it came after an error: nothing to measure
+        if (!res?.ok() || res.headers()['x-sc-frontdoor-error']) {
+          lines.push(`coverage ${route}: couldn't check (HTTP ${res?.status() ?? 'no response'})`);
+          continue;
+        }
         await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
         // marking is done when the marks stop growing; none yet (a page rendered in the browser) is not done
         for (let last = -1, end = Date.now() + WAIT_MS; Date.now() < end;) {
