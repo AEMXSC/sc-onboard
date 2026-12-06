@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mergeImports } from '../core/merge.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
-import { validateProposal, withDecision } from '../core/proposal.js';
+import { validateProposal, withDecision, danglingReferences } from '../core/proposal.js';
 import { importContentful } from '../importers/contentful.js';
 import { importContentstack } from '../importers/contentstack.js';
 import { importDom } from '../importers/dom.js';
@@ -156,6 +156,36 @@ test('merge: a crawl model renamed for a CMS model\'s name keeps the references 
   const p = mergeImports(api, dom);
   assert.deepEqual(validateProposal(p), []);
   assert.equal(p.decisions.find((d) => d.model === 'logo2-2').follows, `${parent}-2`);
+  const host = p.models.find((m) => m.name === `${parent}-2`);
+  assert.deepEqual(refSchemas(host), [['logo2-2']], 'the parent names the renamed item model, not the CMS\'s unrelated logo2');
+});
+
+// every x-reference's schemas in a model's schema
+const refSchemas = (model) => { const out = []; JSON.stringify(model.schema, (k, v) => { if (k === 'x-reference') out.push(v.schemas); return v; }); return out; };
+
+test('merge: the parent\'s schema names the CMS model that replaced its items', () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ name: `Company ${i + 1}`, quote: `Quote number ${i + 1} from a happy customer` }));
+  const p = mergeImports(importObjects(new Map([['customer', items]]), site, { kind: 'json-api', label: 'api' }), importDom(logoWall(20), site));
+  const host = p.models.find((m) => p.records.some((r) => r.model === m.name && r.data.logos));
+  assert.deepEqual(refSchemas(host), [['customer']]);
+});
+
+test('merge: the CMS holds only some of a split list\'s items: the rest stay the crawl\'s, none twice, none dangling', () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ name: `Company ${i + 1}`, quote: `Quote number ${i + 1} from a happy customer` }));
+  const dom = importDom(logoWall(20), site);
+  const p = mergeImports(importObjects(new Map([['customer', items]]), site, { kind: 'json-api', label: 'api' }), dom);
+  assert.deepEqual(validateProposal(p), []);
+  assert.deepEqual(danglingReferences(p), []);
+  const host = p.records.find((r) => r.data.logos);
+  const refs = host.data.logos.map((x) => x.logo);
+  assert.equal(refs.length, 20);
+  assert.equal(new Set(refs).size, 20, 'no record is referenced twice');
+  const modelOf = new Map(p.records.map((r) => [r.path, r.model]));
+  assert.equal(refs.filter((x) => modelOf.get(x) === 'customer').length, 10);
+  const crawl = refs.filter((x) => modelOf.get(x) !== 'customer');
+  assert.equal(crawl.length, 10);
+  assert.deepEqual(new Set(refSchemas(p.models.find((m) => m.name === modelOf.get(host.path)))[0]), new Set(['customer', modelOf.get(crawl[0])]));
+  assert.ok(p.records.filter((r) => crawl.includes(r.path)).every((r) => /Company (1[1-9]|20)\b/.test(JSON.stringify(r.data))), 'the crawl keeps the items the CMS lacks');
 });
 
 test('merge: what the page shows but the API lacks is added as a field from the page', () => {

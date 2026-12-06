@@ -45,11 +45,43 @@ function matchLeaves(domRecords, apiRecords) {
   return out;
 }
 
-/** dom record → api record with the most shared values. */
-function matchRecord(domRecord, apiRecords) {
-  const want = allValues(leaves(domRecord.data));
-  return apiRecords.map((r) => ({ r, share: overlap(want, allValues(leaves(r.data))) }))
-    .sort((x, y) => y.share - x.share)[0]?.r ?? null;
+/**
+ * dom record path → the api record holding the same values (or null when none does). Each api
+ * record goes to its best match only: two crawl records never become one.
+ */
+function matchRecords(domRecords, apiRecords) {
+  const pairs = domRecords.flatMap((d) => {
+    const want = allValues(leaves(d.data));
+    return apiRecords.map((a) => ({ d, a, share: overlap(want, allValues(leaves(a.data))) }));
+  }).filter((x) => x.share >= MODEL_HIT).sort((x, y) => y.share - x.share);
+  const out = new Map(domRecords.map((d) => [d.path, null]));
+  const used = new Set();
+  for (const { d, a } of pairs) {
+    if (out.get(d.path) || used.has(a.path)) continue;
+    out.set(d.path, a);
+    used.add(a.path);
+  }
+  return out;
+}
+
+/** Each reference field's x-reference.schemas: the models its records really point at (else the names, renamed). */
+function fixReferenceSchemas(out, renamed) {
+  const modelOf = new Map(out.records.map((r) => [r.path, r.model]));
+  out.models = out.models.map((m) => {
+    const refs = leafKinds(m.schema).filter(([, kind]) => kind === 'reference').map(([leaf]) => leaf);
+    if (!refs.length) return m;
+    const schema = structuredClone(m.schema);
+    for (const leaf of refs) {
+      const [list, sub] = leaf.split('[].');
+      const prop = sub ? schema.properties[list]?.items?.properties?.[sub] : schema.properties[leaf];
+      if (!prop?.['x-reference']) continue;
+      const values = out.records.filter((r) => r.model === m.name)
+        .flatMap((r) => (sub ? (Array.isArray(r.data?.[list]) ? r.data[list].map((x) => x?.[sub]) : []) : [r.data?.[leaf]]));
+      const used = [...new Set(values.map((v) => modelOf.get(v)).filter(Boolean))];
+      prop['x-reference'] = { ...prop['x-reference'], schemas: used.length ? used : prop['x-reference'].schemas.map((s) => renamed.get(s) ?? s) };
+    }
+    return { ...m, schema };
+  });
 }
 
 /** An api data pointer for an api leaf, finding the list index that holds the value. */
@@ -70,28 +102,35 @@ export function mergeImports(api, dom) {
   const moved = new Map(); // a crawl record's path → its path in the merge
   const renamed = new Map(); // a crawl model's name → its name in the merge
 
+  // the crawl's candidate kept as it is (renamed if the name is taken), with these of its records
+  const keepCrawl = (dm, domRecords, domDecision, why) => {
+    let name = dm.name;
+    for (let i = 2; taken.has(name); i += 1) name = `${dm.name}-${i}`;
+    taken.add(name);
+    renamed.set(dm.name, name);
+    const rename = (p) => (name === dm.name ? p : p.replace(`/${dm.folder}/`, `/${dm.folder}-${name}/`));
+    out.models.push({ ...dm, name });
+    domRecords.forEach((r) => { moved.set(r.path, rename(r.path)); out.records.push({ ...r, model: name, path: rename(r.path) }); });
+    dom.bindings.filter((b) => domRecords.some((r) => r.path === b.path)).forEach((b) => out.bindings.push({ ...b, path: rename(b.path) }));
+    if (domDecision) out.decisions.push({ ...domDecision, id: name, model: name, reason: `${domDecision.reason} ${why}` });
+  };
+
   for (const dm of dom.models) {
     const apiName = pairs.get(dm.name);
     const domRecords = dom.records.filter((r) => r.model === dm.name);
     const domDecision = dom.decisions.find((d) => d.model === dm.name);
     if (!apiName) {
-      // not in the CMS: hardcoded in the app; keep the crawl's candidate (renamed if the name is taken)
-      let name = dm.name;
-      for (let i = 2; taken.has(name); i += 1) name = `${dm.name}-${i}`;
-      taken.add(name);
-      renamed.set(dm.name, name);
-      const rename = (p) => (name === dm.name ? p : p.replace(`/${dm.folder}/`, `/${dm.folder}-${name}/`));
-      out.models.push({ ...dm, name });
-      domRecords.forEach((r) => { moved.set(r.path, rename(r.path)); out.records.push({ ...r, model: name, path: rename(r.path) }); });
-      dom.bindings.filter((b) => domRecords.some((r) => r.path === b.path)).forEach((b) => out.bindings.push({ ...b, path: rename(b.path) }));
-      if (domDecision) out.decisions.push({ ...domDecision, id: name, model: name, reason: `${domDecision.reason} Not in the CMS: hardcoded in the app.` });
+      keepCrawl(dm, domRecords, domDecision, 'Not in the CMS: hardcoded in the app.');
       continue;
     }
     const apiRecords = api.records.filter((r) => r.model === apiName);
     const leafMap = matchLeaves(domRecords, apiRecords);
     const kinds = new Map(leafKinds(api.models.find((m) => m.name === apiName).schema));
-    const recordMap = new Map(domRecords.map((r) => [r.path, matchRecord(r, apiRecords)]));
+    const recordMap = matchRecords(domRecords, apiRecords);
     recordMap.forEach((ar, path) => { if (ar) moved.set(path, ar.path); });
+    // items the page shows that the CMS doesn't hold (paging, drafts, hardcoded): kept as the crawl's
+    const onlyOnPage = domRecords.filter((r) => !recordMap.get(r.path));
+    if (onlyOnPage.length && onlyOnPage.length < domRecords.length) keepCrawl(dm, onlyOnPage, domDecision, `${onlyOnPage.length} of them aren't in the CMS: kept from the page.`);
     for (const b of dom.bindings.filter((x) => recordMap.has(x.path))) {
       const ar = recordMap.get(b.path);
       const al = leafMap.get(leafName(b.field));
@@ -135,5 +174,6 @@ export function mergeImports(api, dom) {
   const relink = (v) => (Array.isArray(v) ? v.map(relink) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, relink(x)])) : moved.get(v) ?? v);
   out.records.slice(api.records.length).forEach((r) => { r.data = relink(r.data); });
   out.decisions = out.decisions.map((d) => (renamed.has(d.follows) ? { ...d, follows: renamed.get(d.follows) } : d));
+  fixReferenceSchemas(out, renamed);
   return out;
 }
