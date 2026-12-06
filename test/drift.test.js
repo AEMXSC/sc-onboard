@@ -1,29 +1,74 @@
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { crawlPlan } from '../core/crawl.js';
 import { compareToImport, driftKey, driftReport, dueRuns, safeToTake } from '../core/drift.js';
+
+// hosted/drift.js runs on Workers: stand in for its cloudflare: and browser imports
+const WORKERS = `data:text/javascript,${encodeURIComponent('export class WorkflowEntrypoint {} export const launch = () => {};')}`;
+registerHooks({ resolve: (s, c, next) => (['cloudflare:workers', '@cloudflare/playwright'].includes(s) ? { url: WORKERS, shortCircuit: true } : next(s, c)) });
+const { takeChange } = await import('../hosted/drift.js');
+/** An R2 bucket in memory: { key: text }. */
+const bucket = (files) => ({ files, get: async (k) => (k in files ? { json: async () => JSON.parse(files[k]) } : null), put: async (k, v) => { files[k] = v; } });
 
 const bind = (field, sample, selector) => ({ route: '/', selector, path: '/r/hero', field, aue: 'text', sample });
 const page = (...elements) => ({ routes: [{ route: '/', elements }] });
 const el = (selector, text) => ({ selector, tag: selector.split(' > ').at(-1), kind: 'text', text });
 const records = { '/r/hero': { title: 'Start building', lede: 'Tools for every garden, built to last' } };
 
+// an author's edits in EW: past the 160-character sample, case only, formatting only
+const story = `Our story began in 1999 ${'with a small shop and a big idea about tools that last. '.repeat(5)}`.trim();
+const edits = [
+  { field: 'body', imported: story, edited: `${story.slice(0, 250)} Told by our founder.`, now: story.replace('began', 'started') },
+  { field: 'title', imported: 'Welcome to ACME', edited: 'Welcome to acme', now: 'Welcome to ACME Corp' },
+  { field: 'title', imported: 'Welcome to ACME', edited: 'Welcome to <strong>ACME</strong>', now: 'Welcome to ACME Corp' },
+];
+
+test('compareToImport: edited in EW is any difference from the full import value (whitespace aside), past the sample too', () => {
+  for (const e of edits) {
+    const [r] = compareToImport([bind(e.field, e.imported.slice(0, 160), 'main > p')], { '/r/hero': { [e.field]: e.edited } }, page(el('main > p', e.now)), { '/r/hero': { [e.field]: e.imported } });
+    assert.equal(r.status, 'edited-in-ew', e.edited);
+  }
+  const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], { '/r/hero': { title: ' Start\n building ' } }, page(el('main > h1', 'Start growing')), records);
+  assert.equal(r.status, 'changed');
+});
+
+test('safeToTake: case and formatting are edits; whitespace is not', () => {
+  assert.equal(safeToTake('Welcome to acme', 'Welcome to ACME'), false);
+  assert.equal(safeToTake('Welcome to <strong>ACME</strong>', 'Welcome to ACME'), false);
+  assert.equal(safeToTake('Welcome  to\nACME', 'Welcome to ACME'), true);
+});
+
+test('takeChange: refuses with 409 a record edited in EW since the import, compared with the full import value', async () => {
+  for (const e of edits) {
+    const RUNS = bucket({
+      'runs/x/run.json': '{}',
+      'runs/x/proposal.json': JSON.stringify({ site: { org: 'acme', site: 'web' }, records: [{ path: '/r/hero', data: { [e.field]: e.imported } }] }),
+      'runs/x/drift.json': JSON.stringify({ changed: [{ route: '/', path: '/r/hero', field: e.field, was: e.imported.slice(0, 160), now: e.now }] }),
+    });
+    const fetchFn = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ metadata: {}, data: { [e.field]: e.edited } }), json: async () => ({}) });
+    await assert.rejects(takeChange({ RUNS }, 'x', fetchFn, { path: '/r/hero', field: e.field }), { status: 409 }, e.edited);
+    assert.deepEqual(Object.keys(RUNS.files).filter((k) => k.includes('backup')), [], 'nothing written');
+  }
+});
+
 test('compareToImport: same where the page still shows the sample, at its selector or moved', () => {
   const r = compareToImport(
     [bind('title', 'Start building', 'main > h1'), bind('lede', 'Tools for every garden, built to last', 'main > p')],
     records,
     page(el('main > h1', 'Start building'), el('main > div > p', 'Tools for every garden, built to last')),
+    records,
   );
   assert.deepEqual(r.map((x) => x.status), ['same', 'same']);
 });
 
 test('compareToImport: changed, with the new text', () => {
-  const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], records, page(el('main > h1', 'Start growing'), el('footer > p', 'Start building since 1999')));
+  const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], records, page(el('main > h1', 'Start growing'), el('footer > p', 'Start building since 1999')), records);
   assert.deepEqual(r, { route: '/', path: '/r/hero', field: 'title', status: 'changed', was: 'Start building', now: 'Start growing' });
 });
 
 test('compareToImport: a short text that moved is the same, even with another text at its old selector', () => {
-  const [r] = compareToImport([bind('title', 'Our story', 'nav > a:nth-of-type(1)')], {}, page(el('nav > a:nth-of-type(1)', 'New promo'), el('nav > a:nth-of-type(3)', 'Our story')));
+  const [r] = compareToImport([bind('title', 'Our story', 'nav > a:nth-of-type(1)')], {}, page(el('nav > a:nth-of-type(1)', 'New promo'), el('nav > a:nth-of-type(3)', 'Our story')), {});
   assert.equal(r.status, 'same');
 });
 
@@ -39,13 +84,13 @@ test('safeToTake: only while the record still holds the import value (or nothing
 });
 
 test('compareToImport: missing when neither the element nor the text is on the page', () => {
-  const r = compareToImport([bind('title', 'Start building', 'main > h1'), bind('lede', 'Tools for every garden, built to last', 'main > p')], records, { routes: [] });
+  const r = compareToImport([bind('title', 'Start building', 'main > h1'), bind('lede', 'Tools for every garden, built to last', 'main > p')], records, { routes: [] }, records);
   assert.deepEqual(r.map((x) => x.status), ['missing', 'missing']);
-  assert.equal(compareToImport([bind('title', 'Start building', 'main > h1')], records, page(el('main > h2', 'Other')))[0].status, 'missing');
+  assert.equal(compareToImport([bind('title', 'Start building', 'main > h1')], records, page(el('main > h2', 'Other')), records)[0].status, 'missing');
 });
 
-test('compareToImport: edited in EW (the record differs from the sample) is not drift, whatever the page shows', () => {
-  const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], { '/r/hero': { title: 'Start <b>here</b>' } }, page(el('main > h1', 'Start growing')));
+test('compareToImport: edited in EW (the record differs from the import) is not drift, whatever the page shows', () => {
+  const [r] = compareToImport([bind('title', 'Start building', 'main > h1')], { '/r/hero': { title: 'Start <b>here</b>' } }, page(el('main > h1', 'Start growing')), records);
   assert.equal(r.status, 'edited-in-ew');
   assert.equal(r.now, undefined);
 });

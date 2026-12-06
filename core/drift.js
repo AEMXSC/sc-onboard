@@ -14,25 +14,29 @@ const SAMPLE = 160; // importers/dom.js keeps this much of a value as its bindin
 
 /** Is this the sample's text? The whole of it, or its start when the sample was cut short. */
 const matches = (text, sample) => (sample.length >= SAMPLE ? plain(text).startsWith(plain(sample)) : plain(text) === plain(sample));
-/** May Take write the app's text? Only while the record still holds the import value (or nothing). */
-export const safeToTake = (current, was) => current == null || matches(current, String(was ?? ''));
+/** The same value, exactly: only whitespace is collapsed (case and tags are an edit). */
+const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const same = (a, b) => squash(a) === squash(b);
+/** May Take write the app's text? Only while the record still holds the full import value (or nothing). */
+export const safeToTake = (current, imported) => current == null || same(current, imported);
 /** An element's value as the importer read it: an image's alt, else its cleaned HTML or text. */
 const valueOf = (e) => (e.kind === 'image' ? e.alt : e.html ? cleanHtml(e.html) : e.text);
 
 /**
  * Each text binding against the records ({ path: data }) and the page now (a crawl):
  * [{ route, path, field, status, was, now? }], status same | changed | missing | edited-in-ew.
- * The element is found as the front door finds it: at its selector if it still shows the sample,
- * else by the sample's text anywhere on the page (it moved); another text at the selector is a
- * change.
+ * A record is edited in EW when it differs from the value written at import (imported: the
+ * proposal's { path: data }). The element is found as the front door finds it: at its selector if
+ * it still shows the sample, else by the sample's text anywhere on the page (it moved); another
+ * text at the selector is a change.
  */
-export function compareToImport(bindings, records, pageNow) {
+export function compareToImport(bindings, records, pageNow, imported) {
   const pages = new Map((pageNow?.routes ?? []).map((r) => [r.route, r.elements]));
   return bindings.filter((b) => TEXT.includes(b.aue)).map((b) => {
     const was = String(b.sample ?? '');
     const out = { route: b.route, path: b.path, field: b.field, status: 'same', was };
     const value = records[b.path] == null ? undefined : valueAt(records[b.path], b.field);
-    if (value != null && !matches(value, was)) return { ...out, status: 'edited-in-ew' };
+    if (value != null && !same(value, valueAt(imported[b.path], b.field))) return { ...out, status: 'edited-in-ew' };
     const els = pages.get(b.route) ?? [];
     const shows = (e) => valueOf(e) != null && matches(valueOf(e), was);
     const at = els.find((e) => e.selector === b.selector);

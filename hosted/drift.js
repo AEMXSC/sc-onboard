@@ -58,7 +58,7 @@ export class DriftWorkflow extends WorkflowEntrypoint {
         });
         const records = await liveRecords(p.site, [...new Set(p.bindings.map((b) => b.path))]);
         const kept = (await readJson(env.RUNS, `runs/${name}/drift-kept.json`)) ?? [];
-        await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now), kept));
+        await saveDrift(env, name, driftReport(compareToImport(p.bindings, records, now, Object.fromEntries(p.records.map((r) => [r.path, r.data]))), kept));
       } catch (e) {
         const run = await readJson(env.RUNS, `runs/${name}/run.json`);
         const { checking, ...was } = run.drift ?? {};
@@ -92,14 +92,14 @@ async function changeOf(env, name, { path, field } = {}) {
 /** Writes the app's text to the record, previews and publishes it, as the signed-in person (fetchFn). */
 export async function takeChange(env, name, fetchFn, input) {
   const { report, c } = await changeOf(env, name, input);
-  const { site } = await readJson(env.RUNS, `runs/${name}/proposal.json`);
+  const { site, records } = await readJson(env.RUNS, `runs/${name}/proposal.json`);
   const url = `${SC_API}/source/${site.org}/${site.site}${c.path}.json`;
   const res = await fetchFn(url, { cache: 'no-store' });
   if (!res.ok) throw fail(`Reading ${c.path} returned HTTP ${res.status}`, res.status === 401 ? 401 : 400);
   const text = await res.text();
   const doc = JSON.parse(text);
   if (!doc?.metadata || !doc.data) throw fail(`${c.path} isn't a structured content record`, 400);
-  if (!safeToTake(valueAt(doc.data, c.field), c.was)) throw fail('Edited in Experience Workspace since the check: open it there', 409);
+  if (!safeToTake(valueAt(doc.data, c.field), valueAt(records.find((r) => r.path === c.path)?.data, c.field))) throw fail('Edited in Experience Workspace since the check: open it there', 409);
   await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify({ [url]: text }));
   const log = [];
   const results = await runApply([
