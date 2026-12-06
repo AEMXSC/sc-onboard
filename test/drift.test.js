@@ -7,7 +7,7 @@ import { compareToImport, driftKey, driftReport, dueRuns, safeToTake } from '../
 // hosted/drift.js runs on Workers: stand in for its cloudflare: and browser imports
 const WORKERS = `data:text/javascript,${encodeURIComponent('export class WorkflowEntrypoint {} export const launch = () => {};')}`;
 registerHooks({ resolve: (s, c, next) => (['cloudflare:workers', '@cloudflare/playwright'].includes(s) ? { url: WORKERS, shortCircuit: true } : next(s, c)) });
-const { takeChange } = await import('../hosted/drift.js');
+const { DriftWorkflow, startDrift, takeChange } = await import('../hosted/drift.js');
 /** An R2 bucket in memory: { key: text }. */
 const bucket = (files) => ({ files, get: async (k) => (k in files ? { json: async () => JSON.parse(files[k]) } : null), put: async (k, v) => { files[k] = v; } });
 
@@ -131,6 +131,24 @@ test('driftReport: only changes count as drift; a kept change stays hidden until
   const kept = [driftKey({ path: '/r/a', field: 'title', now: 'A2' }), driftKey({ path: '/r/b', field: 'title', now: 'B1' })];
   const r = driftReport(results, kept, '2026-12-05T06:00:00.000Z');
   assert.deepEqual(r, { at: '2026-12-05T06:00:00.000Z', changed: [{ route: '/', path: '/r/b', field: 'title', was: 'B', now: 'B2' }], missing: 1, editedInEw: 1 });
+});
+
+test('startDrift: a start that fails doesn\'t leave the run checking, and says why', async () => {
+  const RUNS = bucket({ 'runs/x/run.json': JSON.stringify({ status: 'applied' }) });
+  const DRIFT = { create: async () => { throw new Error('Workflows is down'); } };
+  await assert.rejects(startDrift({ RUNS, DRIFT }, 'x'), /Workflows is down/);
+  const { drift } = JSON.parse(RUNS.files['runs/x/run.json']);
+  assert.equal(drift.checking, undefined);
+  assert.equal(drift.error, 'Workflows is down');
+});
+
+test('DriftWorkflow: a check that dies is cleared in a last step, with its error', async () => {
+  const RUNS = bucket({ 'runs/x/run.json': JSON.stringify({ status: 'applied', drift: { checking: new Date().toISOString() } }) });
+  const step = { do: async (name, ...rest) => { if (name === 'check') throw new Error('step timed out'); return rest.at(-1)(); } };
+  await Object.assign(new DriftWorkflow(), { env: { RUNS } }).run({ payload: { name: 'x' } }, step);
+  const { drift } = JSON.parse(RUNS.files['runs/x/run.json']);
+  assert.equal(drift.checking, undefined);
+  assert.equal(drift.error, 'step timed out');
 });
 
 test('dueRuns: applied runs only, at most 20, the longest unchecked first', () => {
