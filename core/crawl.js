@@ -60,7 +60,8 @@ export function inventory({ annotations = [], banners = [] } = {}) {
     return parts.join(' > ');
   };
   const signature = (el) => `${el.tagName.toLowerCase()}.${[...el.classList].filter((c) => !/^(is-|has-|active|selected)/.test(c)).sort().join('.')}`;
-  const landmarkOf = (el) => el.closest('header, footer, nav') ? (el.closest('footer') ? 'footer' : 'header') : 'main';
+  const landmarkOf = (el) => (el.closest('header, footer, nav, [role=banner], [role=navigation], [role=contentinfo]')
+    ? (el.closest('footer, [role=contentinfo]') ? 'footer' : 'header') : 'main');
   // the component an element belongs to: its nearest sectioning element (a card nested in an
   // article is its own component), else the landmark's direct child
   // Without sectioning markup (div soup), a section is one heading group: climb from the element

@@ -13,12 +13,12 @@ const base = () => emptyProposal({ url: 'http://x.test/', name: 'x', org: 'aemxs
 
 /**
  * Adds a crawl-shaped model: fields { name: kind | { kind, fields|schemas } }, records [{ route, data, slug? }],
- * a binding per shown value (list items as list/N/field), and its decision.
+ * a binding per shown value (list items as list/N/field), and its decision. `structure`: the component's, as importers/dom.js gives it.
  */
-function add(p, name, fields, recs, { decision, follows } = {}) {
+function add(p, name, fields, recs, { decision, follows, structure } = {}) {
   const specs = Object.fromEntries(Object.entries(fields).map(([f, k]) => [f, typeof k === 'string' ? { kind: k } : k]));
   const kind = recs.length > 1 ? 'collection' : 'singleton';
-  p.models.push({ name, title: name, kind, folder: plural(name), schema: objectSchema(specs), fieldSources: Object.fromEntries(Object.keys(specs).map((f) => [f, 'dom'])) });
+  p.models.push({ name, title: name, kind, folder: plural(name), schema: objectSchema(specs), fieldSources: Object.fromEntries(Object.keys(specs).map((f) => [f, 'dom'])), ...(structure ? { structure } : {}) });
   const paths = recs.map((r, i) => {
     const path = `/x/${plural(name)}/${r.slug ?? slugify(String(Object.values(r.data).find((v) => typeof v === 'string') ?? `item-${i}`))}`;
     p.records.push({ path, model: name, title: path, data: r.data });
@@ -48,16 +48,17 @@ function assertSound(p) {
 
 const heroFields = { headline: 'text', description: 'long-text', ctaLabel: 'text', ctaUrl: 'url' };
 const hero = (n) => ({ headline: `Headline ${n}`, description: `What page ${n} is about, in a sentence.`, ctaLabel: `Go ${n}`, ctaUrl: `https://x.test/go/${n}` });
+const HERO = { structure: ['@section', 'div>a:text', 'div>h1:text', 'div>p:text'] };
 
-test('consolidate: five same-shape heroes on five pages become one model with five records; bindings move with them', () => {
+test('consolidate: five heroes, one component on five pages (named or not), become one model with five records; bindings move with them', () => {
   const p = base();
-  add(p, 'hero', heroFields, [{ route: '/', data: hero(1) }]);
-  add(p, 'docs-hero', heroFields, [{ route: '/docs', data: hero(2) }]);
-  add(p, 'main7', heroFields, [{ route: '/pricing', data: hero(3) }]);
-  add(p, 'pricing-top', heroFields, [{ route: '/about', data: hero(4) }]);
+  add(p, 'hero', heroFields, [{ route: '/', data: hero(1) }], HERO);
+  add(p, 'docs-hero', heroFields, [{ route: '/docs', data: hero(2) }], HERO);
+  add(p, 'main7', heroFields, [{ route: '/pricing', data: hero(3) }], HERO);
+  add(p, 'pricing-top', heroFields, [{ route: '/about', data: hero(4) }], HERO);
   // the same parts under other names: unified into the first one's fields
   add(p, 'section3', { title: 'text', text: 'long-text', buttonLabel: 'text', buttonUrl: 'url' },
-    [{ route: '/blog', data: { title: 'Headline 5', text: 'What page 5 is about, in a sentence.', buttonLabel: 'Go 5', buttonUrl: 'https://x.test/go/5' } }]);
+    [{ route: '/blog', data: { title: 'Headline 5', text: 'What page 5 is about, in a sentence.', buttonLabel: 'Go 5', buttonUrl: 'https://x.test/go/5' } }], HERO);
   add(p, 'logo-strip', { image: 'image', imageAlt: 'text' }, [{ route: '/', data: { image: 'https://x.test/a.png', imageAlt: 'Acme' } }]);
   const before = p.bindings.length;
 
@@ -75,6 +76,55 @@ test('consolidate: five same-shape heroes on five pages become one model with fi
   assert.equal(out.bindings.length, before);
   assert.ok(out.bindings.some((b) => b.route === '/blog' && b.path === five.path && b.field === 'ctaUrl'));
   assert.ok(changes.some((c) => /5 .*hero/i.test(c)), changes.join('\n'));
+});
+
+test('consolidate: sections of the same shape but another structure stay apart, and so do raw names that only share a number', () => {
+  const p = base();
+  add(p, 'main7', heroFields, [{ route: '/', data: hero(1) }], HERO);
+  add(p, 'main9', heroFields, [{ route: '/docs', data: hero(2) }], { structure: ['@div', 'div>div>h3:text', 'div>div>p:text', 'div>button:text'] });
+  add(p, '5px', { link: 'text', url: 'url' }, [{ route: '/', data: { link: 'Get started', url: 'https://x.test/start' } }]);
+  add(p, '5px2', { link: 'text', url: 'url' }, [{ route: '/pricing', data: { link: 'Start for free', url: 'https://x.test/free' } }]);
+  const { proposal: out, changes } = consolidate(p);
+  assertSound(out);
+  assert.deepEqual(out.models.map((m) => m.name), ['main7', 'main9', '5px', '5px2']);
+  assert.deepEqual(changes, []);
+});
+
+test('consolidate: site chrome is set aside before anything merges, the whole model or just its chrome records', () => {
+  const p = base();
+  const routes = ['/', '/docs', '/pricing', '/blog'];
+  // a header that isn't a <header>: the same component as the heroes, which it must not join
+  add(p, 'set-border-ctx-gray', { link: 'text', label: 'text' }, [{ route: '/', data: { link: 'Skip to content', label: 'X Logo' } }], HERO);
+  add(p, 'brand', { label: 'text' }, [{ route: '/docs', data: { label: 'X Docs Logo' } }]);
+  add(p, '5px', { link: 'text', url: 'url' }, routes.map((route, i) => ({ route, slug: `b${i}`, data: { link: 'Talk to us', url: 'https://x.test/sales' } })));
+  add(p, 'main12', { link: 'text', url: 'url' }, [{ route: '/docs', data: { link: 'Log in', url: 'https://x.test/login' } }, { route: '/docs', data: { link: 'Sign Up', url: 'https://x.test/signup' } }]);
+  add(p, 'main3', { link: 'text' }, [{ route: '/', data: { link: 'Terms' } }, { route: '/', data: { link: 'Privacy' } }]);
+  add(p, 'main5', { text: 'long-text' }, [{ route: '/', data: { text: 'What page one is about, at length, for readers.' } }, { route: '/', data: { text: '© X, Inc. 2026' } }]);
+  add(p, 'hero', heroFields, [{ route: '/', data: hero(1) }], HERO);
+  add(p, 'docs-hero', heroFields, [{ route: '/docs', data: hero(2) }], HERO);
+  add(p, 'cta', { link: 'text', url: 'url' }, [{ route: '/pricing', data: { link: 'Sign up free', url: 'https://x.test/signup' } }]);
+
+  const { proposal: out, changes } = consolidate(p);
+  assertSound(out);
+  const kept = approved(out);
+  assert.deepEqual(kept.models.map((m) => m.name).sort(), ['cta', 'hero', 'main5']);
+  assert.equal(kept.records.filter((r) => r.model === 'hero').length, 2);
+  assert.deepEqual(kept.records.find((r) => r.model === 'main5').data, { text: 'What page one is about, at length, for readers.' });
+  const aside = out.decisions.find((d) => d.model === 'main5-chrome');
+  assert.equal(aside.decision, 'skip');
+  assert.match(aside.reason, /Site header or footer.*©/);
+  assert.equal(out.records.find((r) => r.model === 'main5-chrome').data.text, '© X, Inc. 2026');
+  for (const name of ['set-border-ctx-gray', 'brand', '5px', 'main12', 'main3']) assert.equal(out.decisions.find((d) => d.model === name).decision, 'skip', name);
+  assert.ok(changes.some((c) => /5px set aside: site chrome \(on nearly every page\)/.test(c)), changes.join('\n'));
+});
+
+test('consolidate: the coherence guard keeps short labels and paragraphs apart, even in one component', () => {
+  const p = base();
+  const tabs = { structure: ['@div', 'div>div>span:text', 'div>div>p:text', 'div>a:text'] };
+  add(p, 'main20', { label: 'text', text: 'text', link: 'text' }, [{ route: '/live', data: { label: 'Configure', text: 'Broadcast', link: 'More' } }], tabs);
+  add(p, 'main21', { label: 'text', text: 'long-text', link: 'text' }, [{ route: '/docs', data: { label: 'Streaming at scale', text: 'Mux supports live streaming over RTMP, which most broadcast software and hardware support, as well as open-source mobile apps.', link: 'Read the complete guide to live streaming from any app or device today' } }], tabs);
+  const { proposal: out } = consolidate(p);
+  assert.deepEqual(out.models.map((m) => m.name), ['main20', 'main21']);
 });
 
 test('consolidate: section families merge by name even when their parts differ, with a variant field', () => {
@@ -208,4 +258,71 @@ test('onboard: the run consolidates the model after the import and records what 
   assert.ok(Array.isArray(run.consolidation.changes));
   assert.equal(run.consolidation.pages, capture.routes.length);
   assert.equal(JSON.parse(files.get('run.json')).consolidation.after.types, run.consolidation.after.types);
+});
+
+/** Three sections the crawl named apart (one with a split list), a model referencing one of them, and a logo strip. */
+function reviewFixture() {
+  const p = base();
+  const steps = [1, 2].map((n) => `/x/steps/step-${n}`);
+  add(p, 'main7', { ...heroFields, steps: { kind: 'list', fields: { step: { kind: 'reference', schemas: ['step'] } } } },
+    [{ route: '/', data: { ...hero(1), steps: steps.map((step) => ({ step })) } }]);
+  add(p, 'step', { stepTitle: 'text', stepText: 'long-text' }, [1, 2].map((n) => ({ route: ['/', '/docs'], slug: `step-${n}`, data: { stepTitle: `Step ${n}`, stepText: `Do ${n}.` } })), { follows: 'main7' });
+  add(p, '5px3', { title: 'text', text: 'long-text' }, [{ route: '/docs', data: { title: 'Headline 2', text: 'What page 2 is about.' } }]);
+  const [tile] = add(p, 'set-bg', { heading: 'text', blurb: 'long-text' }, [{ route: '/live', data: { heading: 'Headline 3', blurb: 'What page 3 is about.' } }]);
+  add(p, 'promo-bar', { label: 'text', featured: { kind: 'reference', schemas: ['set-bg'] } }, [{ route: '/live', data: { label: 'New', featured: tile } }]);
+  add(p, 'logo-strip', { image: 'image', imageAlt: 'text' }, [{ route: '/', data: { image: 'https://x.test/a.png', imageAlt: 'Acme' } }]);
+  return p;
+}
+
+test('review merge: the review merges sections into one model; records move, bindings and references follow, a split list still follows', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const p = reviewFixture();
+  const r = applyPatch(p, { models: [], merges: [{ merge: ['main7', '5px3', 'set-bg'], into: 'hero', fieldMap: [{ model: 'set-bg', field: 'blurb', to: 'description' }] }] });
+  assert.deepEqual(r.ignored, []);
+  assert.match(r.applied.join('\n'), /merge main7, 5px3, set-bg → hero \(3 records\)/);
+  const out = r.proposal;
+  assertSound(out);
+  assert.ok(!out.models.some((m) => ['main7', '5px3', 'set-bg'].includes(m.name)));
+  const heroes = out.records.filter((x) => x.model === 'hero');
+  assert.equal(heroes.length, 3);
+  assert.ok(heroes.every((x) => x.path.startsWith('/x/heroes/')));
+  const three = heroes.find((x) => x.data.headline === 'Headline 3');
+  assert.equal(three.data.description, 'What page 3 is about.');
+  assert.ok(out.bindings.some((b) => b.route === '/live' && b.path === three.path && b.field === 'description'));
+  assert.equal(heroes.find((x) => x.data.headline === 'Headline 2').data.description, 'What page 2 is about.');
+  const bar = out.records.find((x) => x.model === 'promo-bar');
+  assert.equal(bar.data.featured, three.path);
+  assert.deepEqual(out.models.find((m) => m.name === 'promo-bar').schema.properties.featured['x-reference'].schemas, ['hero']);
+  assert.equal(out.decisions.find((d) => d.model === 'step').follows, 'hero');
+});
+
+test('review merge: a merge that is unsafe is set aside with the reason, and changes nothing', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const p = reviewFixture();
+  const merges = [
+    { merge: ['main7', 'nope'], into: 'hero' },
+    { merge: ['main7', 'step'], into: 'hero' },
+    { merge: ['main7', 'logo-strip'], into: 'hero' },
+    { merge: ['main7', '5px3'], into: 'hero', fieldMap: [{ model: 'main7', field: 'ctaUrl', to: 'title' }] },
+    { merge: ['main7', '5px3'], into: 'promo-bar' },
+    { merge: ['main7'], into: 'hero' },
+  ];
+  const r = applyPatch(p, { models: [], merges });
+  assert.deepEqual(r.applied, []);
+  assert.deepEqual(r.proposal, p);
+  const why = r.ignored.join('\n');
+  assert.match(why, /merge main7, nope: no model nope/);
+  assert.match(why, /merge main7, step: step is a split list's items/);
+  assert.match(why, /merge main7, logo-strip: .*nothing in common/);
+  assert.match(why, /merge main7, 5px3: ctaUrl \(url\) can't go into title \(text\)/);
+  assert.match(why, /merge main7, 5px3: can't be named "promo-bar"/);
+  assert.match(why, /merge main7: needs two models or more/);
+});
+
+test('review in groups: each group also sees the other models, so it can merge across pages', async () => {
+  const { summarize } = await import('../core/refine.js');
+  const s = summarize(reviewFixture(), { only: ['main7'] });
+  assert.deepEqual(s.models.map((m) => m.name), ['main7']);
+  assert.ok(s.others.some((o) => o.startsWith('5px3: ')), JSON.stringify(s.others));
+  assert.ok(!JSON.stringify(s.others).includes('"main7'));
 });

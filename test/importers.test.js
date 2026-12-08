@@ -321,3 +321,24 @@ test('stardust: reads confirmed components and their instances; candidates nobod
   assert.equal(propertyFor(s.components, 'shop-item', 'nope'), null);
   await assert.rejects(readStardust('C:/no/such/folder'), /couldn't read migration\.json/);
 });
+
+test('dom: the same component on two pages, styled apart, has the same structure, and consolidation makes it one model', async () => {
+  const { consolidate } = await import('../core/consolidate.js');
+  const page = (route, color, n) => {
+    const section = { selector: `main > div:nth-of-type(${n})`, signature: `div.bg-${color}.border-${color}-dark.grid` };
+    const el = (tag, rel, text, extra = {}) => ({ selector: `${section.selector} > ${rel}`, tag, cls: '', landmark: 'main', section, item: null, rel, box: { x: 0, y: 0, w: 10, h: 10 }, kind: 'text', text, ...extra });
+    const elements = [el('h1', `div.text-${color} > h1.title`, `Build video on ${route}`), el('p', 'div > p.lead', `Everything you need for ${route.slice(1)} video, in one API.`),
+      el('a', 'div > a.btn', 'Get started', { href: `http://localhost:3000${route}/start` })];
+    return { route, title: route, screenshot: 's.jpg', elements, rawText: elements.map((e) => e.text).join(' ') };
+  };
+  const capture = { url: 'http://localhost:3000/', endpoints: [], routes: [page('/live', 'pink', 2), page('/on-demand', 'green', 3)] };
+  const p = importDom(capture, site);
+  const [a, b] = p.models;
+  assert.equal(p.models.length, 2);
+  assert.deepEqual(a.structure, b.structure);
+  assert.ok(a.structure.length >= 3);
+  const out = consolidate(p).proposal;
+  assert.equal(out.models.length, 1);
+  assert.equal(out.records.length, 2);
+  assert.deepEqual(validateProposal(out), []);
+});
