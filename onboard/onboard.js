@@ -15,6 +15,9 @@ const DECISIONS = [['model', 'Model'], ['singleton', 'Singleton'], ['skip', 'Ski
 const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Claude is reviewing the proposal' };
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
+// inside Experience Workspace's app shell, which already shows Adobe's logo and the product's name
+if (window.parent !== window) document.documentElement.classList.add('in-shell');
+
 /** Inside Experience Workspace: the author's sign-in, sent with Apply. */
 async function ewToken() {
   if (window.parent === window) return null;
