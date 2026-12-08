@@ -326,3 +326,94 @@ test('review in groups: each group also sees the other models, so it can merge a
   assert.ok(s.others.some((o) => o.startsWith('5px3: ')), JSON.stringify(s.others));
   assert.ok(!JSON.stringify(s.others).includes('"main7'));
 });
+test('review merge: edits to a model the same patch merges apply first, then the merge; nothing is "not in the proposal"', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const r = applyPatch(reviewFixture(), {
+    models: [{ name: '5px3', rename: 'docs-intro', fields: [{ name: 'text', rename: 'description' }] }, { name: 'set-bg', title: 'Live hero' }],
+    merges: [{ merge: ['main7', '5px3', 'set-bg'], into: 'hero' }],
+  });
+  assert.deepEqual(r.ignored, []);
+  assert.match(r.applied.join('\n'), /merge main7, 5px3, set-bg → hero \(3 records\)/);
+  assertSound(r.proposal);
+  assert.equal(r.proposal.records.find((x) => x.model === 'hero' && x.data.headline === 'Headline 2').data.description, 'What page 2 is about.');
+  assert.ok(!r.proposal.models.some((m) => m.name === 'docs-intro'));
+});
+
+test('review summary: list fields show their items\' text and images their alt text; skipped models aren\'t sent', async () => {
+  const { reviewable, summarize } = await import('../core/refine.js');
+  const p = base();
+  add(p, 'main13s', { frameworks: { kind: 'list', fields: { label: { kind: 'text' } } } }, [{ route: '/docs', data: { frameworks: [{ label: 'React' }, { label: 'Remix' }] } }]);
+  add(p, 'main18', { image: 'image', imageAlt: 'text' }, [{ route: '/robots', data: { image: 'https://x.test/img/robots-graffiti.png?w=2', imageAlt: 'Mux Robots' } }]);
+  add(p, 'main3', { link: 'text' }, [{ route: '/', data: { link: 'Terms' } }], { decision: 'skip' });
+  assert.deepEqual(reviewable(p), ['main13s', 'main18']);
+  const s = summarize(p, { only: ['main13s'] });
+  assert.deepEqual(s.models[0].fields[0].samples, ['React · Remix']);
+  assert.deepEqual(s.others, ['main18: image, imageAlt'], 'others: kept models only');
+  const img = summarize(p, { only: reviewable(p) }).models.find((m) => m.name === 'main18').fields.find((f) => f.name === 'image');
+  assert.deepEqual(img.samples, ['image: Mux Robots']);
+});
+
+test('consolidate: a kept model with no text to edit (and no image) is set aside', () => {
+  const p = base();
+  add(p, 'main40', { text: 'text', label: 'text' }, [{ route: '/docs', data: { text: '✕', label: ' → ' } }]);
+  add(p, 'gallery', { image: 'image' }, [{ route: '/', data: { image: 'https://x.test/a.png' } }]);
+  const { proposal: out, changes } = consolidate(p);
+  assertSound(out);
+  const d = out.decisions.find((x) => x.model === 'main40');
+  assert.equal(d.decision, 'skip');
+  assert.equal(d.reason, 'No text to edit.');
+  assert.equal(out.decisions.find((x) => x.model === 'gallery').decision, 'singleton');
+  assert.ok(changes.some((c) => /main40 set aside: no text to edit/.test(c)), changes.join('\n'));
+});
+
+/** 14 one-off calls to action the crawl named apart, and 3 skipped header pieces. */
+function ctaFixture() {
+  const p = base();
+  for (let i = 1; i <= 14; i += 1) add(p, `main${i}`, { headline: 'text', ctaLabel: 'text' }, [{ route: `/page-${i}`, data: { headline: `Try it ${i}`, ctaLabel: 'Start' } }]);
+  for (let i = 1; i <= 3; i += 1) add(p, `chrome${i}`, { link: 'text' }, [{ route: `/page-${i}`, data: { link: `Nav ${i}` } }], { decision: 'skip' });
+  return p;
+}
+const MERGE = { merge: Array.from({ length: 14 }, (_, i) => `main${i + 1}`), into: 'cta', title: 'Call to action' };
+
+test('hosted review: groups hold only kept models, then one merge pass sees them all; its cost and merges count', async () => {
+  const { MERGE_SYSTEM } = await import('../core/refine.js');
+  const { reviewWithApi } = await import('../core/review-api.js');
+  const asked = { groups: [], merge: [] };
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const text = typeof body.messages[0].content === 'string' ? body.messages[0].content : body.messages[0].content[0].text;
+    const merging = body.system.startsWith(MERGE_SYSTEM);
+    (merging ? asked.merge : asked.groups).push(text);
+    const input = merging ? { merges: [MERGE], models: [] } : { models: [{ name: 'main1', decision: 'model' }] };
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input }], usage: { input_tokens: 1000, output_tokens: 100 } });
+  };
+  const r = await reviewWithApi(ctaFixture(), { apiKey: 'k', fetchFn });
+  assert.equal(asked.groups.length, 2);
+  assert.ok(asked.groups.every((t) => !t.includes('chrome')), 'skipped models aren\'t reviewed');
+  assert.equal(asked.merge.length, 1);
+  for (let i = 1; i <= 14; i += 1) assert.ok(asked.merge[0].includes(`"main${i}"`), `main${i} in the merge pass`);
+  assert.match(r.applied.join('\n'), /merge main1, main2, .* → cta \(14 records\)/);
+  assert.equal(r.costUsd, 3 * (1000 * 3 + 100 * 15) / 1e6);
+  assertSound(r.proposal);
+
+  const failing = async (url, init) => (JSON.parse(init.body).system.startsWith(MERGE_SYSTEM) ? Response.json({ error: { message: 'overloaded' } }, { status: 529 }) : fetchFn(url, init));
+  const f = await reviewWithApi(ctaFixture(), { apiKey: 'k', fetchFn: failing });
+  assert.match(f.ignored.join('\n'), /merge pass didn't run: .*overloaded/);
+  assert.ok(f.applied.length > 0, 'the groups\' changes are kept');
+});
+
+test('CLI review: one request with the kept models, then the merge pass; both costs count', async () => {
+  const { MERGE_SYSTEM } = await import('../core/refine.js');
+  const { refine } = await import('../runner/refine.mjs');
+  const asked = [];
+  const ask = async ({ system, input }) => {
+    asked.push({ merging: system === MERGE_SYSTEM, input });
+    return system === MERGE_SYSTEM ? { patch: { merges: [MERGE], models: [] }, costUsd: 0.02 } : { patch: { models: [{ name: 'main2', title: 'Second' }] }, costUsd: 0.05 };
+  };
+  const r = await refine(ctaFixture(), { ask });
+  assert.deepEqual(asked.map((a) => a.merging), [false, true]);
+  assert.ok(!asked[0].input.includes('chrome'));
+  assert.match(r.applied.join('\n'), /merge main1, .* → cta \(14 records\)/);
+  assert.equal(r.costUsd, 0.07);
+  assertSound(r.proposal);
+});

@@ -156,6 +156,19 @@ function setAsideChrome(p, changes) {
   }
 }
 
+/** A kept model with nothing an author could edit (no text with a letter or digit, no image): set aside. */
+function setAsideEmpty(p, changes) {
+  const { records, kept, crawled } = index(p);
+  const images = (props, data) => Object.entries(data ?? {}).some(([f, v]) => (Array.isArray(v)
+    ? v.some((item) => images(props?.[f]?.items?.properties, item)) : props?.[f] && kindOf(props[f]) === 'image' && Boolean(v)));
+  for (const m of p.models.filter((x) => kept(x) && crawled(x) && x.name !== 'page')) {
+    const rs = records.get(m.name);
+    if (rs.some((r) => texts(r.data).some((t) => /[\p{L}\p{N}]/u.test(t)) || images(m.schema.properties, r.data))) continue;
+    skip(p, m.name, 'No text to edit.');
+    changes.push(`${m.name} set aside: no text to edit`);
+  }
+}
+
 /** Data another system owns: skipped, with the reason. */
 function setAside(p, changes) {
   const { records, kept, crawled } = index(p);
@@ -370,6 +383,7 @@ export function consolidate(proposal) {
   const p = structuredClone(proposal);
   const changes = [];
   setAsideChrome(p, changes);
+  setAsideEmpty(p, changes);
   setAside(p, changes);
   embedSplits(p, changes);
   mergeNumbered(p, changes);

@@ -361,8 +361,11 @@ test('apply: a copied image is published and the record holds its public media U
 
 test('review over the API: answer through the patch tool, checked patch, cost from usage', async () => {
   const { reviewWithApi } = await import('../core/review-api.js');
+  const { MERGE_SYSTEM } = await import('../core/refine.js');
   let sent;
   const fetchFn = async (url, init) => {
+    // the merge pass after the review: nothing to merge, nothing paid
+    if (JSON.parse(init.body).system.startsWith(MERGE_SYSTEM)) return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { merges: [] } }], usage: {} });
     sent = { url, headers: init.headers, body: JSON.parse(init.body) };
     return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { models: [{ name: 'author', rename: 'writer' }] } }], usage: { input_tokens: 1000, output_tokens: 100 } });
   };
@@ -385,9 +388,11 @@ test('review in parallel: groups of 12 at most, by page; renames de-duplicated a
     p.records.push({ path: `/r/main${i}s/default`, model: `main${i}`, title: 'x', data: { text: `Logo wall ${i}` } });
     p.decisions.push({ id: `main${i}`, decision: 'singleton', model: `main${i}`, reason: 'x', confidence: 0.75, routes: ['/'], screenshot: `screenshots/${i <= 10 ? 1 : 2}.jpg`, box: { x: 0, y: i * 100, w: 100, h: 100 } });
   }
+  const { MERGE_SYSTEM } = await import('../core/refine.js');
   const sent = [];
   const fetchFn = async (url, init) => {
     const body = JSON.parse(init.body);
+    if (body.system.startsWith(MERGE_SYSTEM)) return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { merges: [] } }], usage: {} });
     sent.push(body);
     const text = body.messages[0].content.find((c) => c.type === 'text').text;
     const first = JSON.parse(text.slice(text.indexOf('{'))).models[0].name;
