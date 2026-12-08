@@ -6,17 +6,41 @@
  */
 import { plural } from '../importers/infer.js';
 import { jaccard, mergeModels, role, titleOf } from './merge-models.js';
-import { NAME, danglingReferences, slugify, validateProposal } from './proposal.js';
+import { NAME, danglingReferences, decisionOf, slugify, validateProposal } from './proposal.js';
 import { kindOf, propertyFor } from './schema-map.js';
 
 const FIELD = /^[a-z][A-Za-z0-9]*$/;
 const SAFE_KINDS = ['text', 'long-text', 'rich-text', 'url', 'enum', 'number', 'date'];
 
+/** The models the review looks at: those kept (a skipped candidate keeps its reason; a person can still flip it). */
+export function reviewable(p) {
+  return p.models.filter((m) => {
+    const d = p.decisions.find((x) => x.model === m.name);
+    return !d || decisionOf(p, d) !== 'skip';
+  }).map((m) => m.name);
+}
+
+/** A value as the reviewer reads it: a list as its items' text, an image by its alt text or file name. */
+function sampleOf(m, f, prop, record, chars) {
+  const v = record.data[f];
+  const plain = (x) => String(x).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  if (kindOf(prop) === 'list' && Array.isArray(v)) {
+    return v.flatMap((item) => Object.values(item ?? {}).filter((x) => typeof x === 'string' && !/^(https?:|\/)/.test(x)).map(plain)).filter(Boolean).join(' · ').slice(0, chars);
+  }
+  if (kindOf(prop) === 'image') {
+    const alts = Object.entries(m.schema.properties).filter(([g, x]) => role(g, x) === 'alt').map(([g]) => g);
+    const alt = record.data[`${f}Alt`] ?? record.data[alts[0]];
+    return `image: ${plain(alt ?? String(v).split('?')[0].split('/').at(-1))}`.slice(0, chars);
+  }
+  return (typeof v === 'object' ? JSON.stringify(v) : plain(v)).slice(0, chars);
+}
+
 /**
  * What the reviewer sees: models, fields with kinds and sample values, decisions. Small on purpose. `only`:
- * these models' names; the others are listed by name and fields, so a group can merge across pages.
+ * these models' names; the other kept models are listed by name and fields, so a group can merge across pages.
  */
 export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
+  const others = only ? reviewable(p).filter((n) => !only.includes(n)) : [];
   return {
     app: p.app.url,
     sources: p.sources.map((s) => s.label),
@@ -34,13 +58,42 @@ export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
           name: f,
           kind: kindOf(prop),
           source: m.fieldSources?.[f] ?? 'dom',
-          samples: records.map((r) => r.data[f]).filter((v) => v != null).slice(0, samples)
-            .map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/<[^>]+>/g, ' ').slice(0, chars)),
+          samples: records.filter((r) => r.data[f] != null).slice(0, samples).map((r) => sampleOf(m, f, prop, r, chars)),
         })),
       };
     }),
-    ...(only ? { others: p.models.filter((m) => !only.includes(m.name)).map((m) => `${m.name}: ${Object.keys(m.schema.properties).join(', ')}`) } : {}),
+    ...(others.length ? { others: others.map((n) => `${n}: ${Object.keys(p.models.find((m) => m.name === n).schema.properties).join(', ')}`) } : {}),
     skipped: p.decisions.filter((d) => !d.model).map((d) => d.reason),
+  };
+}
+
+/**
+ * The merge pass's view: every kept model in a line or two (decision, records, pages, fields with kinds, two
+ * short samples), so one request sees the whole catalog. No images.
+ */
+export function catalog(p, { chars = 50 } = {}) {
+  const names = reviewable(p);
+  return {
+    app: p.app.url,
+    pages: new Set(p.bindings.map((b) => b.route)).size,
+    types: names.length,
+    models: names.map((n) => {
+      const m = p.models.find((x) => x.name === n);
+      const records = p.records.filter((r) => r.model === n);
+      const paths = new Set(records.map((r) => r.path));
+      const d = p.decisions.find((x) => x.model === n);
+      const samples = records.slice(0, 2).map((r) => Object.entries(m.schema.properties)
+        .filter(([f, x]) => r.data[f] != null && !['url', 'reference', 'enum'].includes(kindOf(x)) && role(f, x) !== 'alt')
+        .map(([f, x]) => sampleOf(m, f, x, r, chars)).filter(Boolean).slice(0, 2).join(' | '));
+      return {
+        name: n,
+        decision: d?.decision,
+        records: records.length,
+        pages: [...new Set(p.bindings.filter((b) => paths.has(b.path)).map((b) => b.route))].slice(0, 4),
+        fields: Object.entries(m.schema.properties).map(([f, x]) => `${f}:${kindOf(x)}`).join(', '),
+        samples,
+      };
+    }),
   };
 }
 
@@ -133,10 +186,48 @@ export const PATCH_SCHEMA = {
   },
 };
 
-/** Model names in groups of at most `size`, to review side by side: a page's models together where they fit. */
+/** What the merge pass is told: the whole catalog at once, merges and names only. */
+export const MERGE_SYSTEM = `You consolidate a content model that a crawler inferred from a web app into the content types a
+content team would recognize, before they are created in Adobe Experience Workspace. You get every kept model at
+once: its name, decision, record count, pages, fields with kinds, and a sample or two. Answer with merges (and new
+names for models that need one) matching the JSON schema:
+- aim for typically 10 to 20 types for a marketing site
+- one-off sections of the same kind share one type, a record each: intros and heroes, calls to action and banners,
+  callouts and notes, link cards
+- keep entities as collections of their own: customers and their logos, testimonials, blog posts, authors and
+  categories, case studies, plans, products
+- keep different kinds of content apart even when they look alike (a plan card is not a header link; a demo's
+  output is not a testimonial)
+- name a merged model singular, lowercase, with dashes (hero, cta, intro); give "fieldMap" only where matching fields
+  by name, then by role, would put a value in the wrong field
+Use the names as given. Leave out what is fine. Never invent models or fields.`;
+
+/** The JSON Schema the merge pass answers with: merges, and renames. */
+export const MERGE_SCHEMA = {
+  type: 'object',
+  required: ['merges'],
+  properties: {
+    merges: PATCH_SCHEMA.properties.merges,
+    models: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string', description: 'the model as named now' },
+          rename: { type: 'string', description: 'a better model name: lowercase, dashes, singular' },
+          title: { type: 'string', description: 'a human title' },
+        },
+      },
+    },
+  },
+};
+
+/** The kept models' names in groups of at most `size`, to review side by side: a page's models together where they fit. */
 export function groupCandidates(p, size = 12) {
   const pages = new Map();
-  for (const m of p.models) {
+  const kept = new Set(reviewable(p));
+  for (const m of p.models.filter((x) => kept.has(x.name))) {
     const d = p.decisions.find((x) => x.model === m.name);
     const page = d?.screenshot ?? d?.routes?.[0] ?? '';
     pages.set(page, [...(pages.get(page) ?? []), m.name]);
@@ -183,17 +274,9 @@ export function applyPatch(original, patch) {
   let p = structuredClone(original);
   const applied = []; const ignored = [];
 
-  // merges first: they name models as the proposal has them
-  for (const mg of patch?.merges ?? []) {
-    const label = `merge ${(mg.merge ?? []).join(', ')}`;
-    try {
-      const r = mergeFromReview(p, mg);
-      p = r.proposal;
-      applied.push(`${label} → ${r.name} (${r.records} record${r.records === 1 ? '' : 's'})`);
-    } catch (e) {
-      ignored.push(`${label}: ${e.message}`);
-    }
-  }
+  // the patch names models and fields as the proposal had them: merges, done last, follow the renames
+  const now = new Map();
+  const fieldNow = new Map();
 
   for (const mp of patch?.models ?? []) {
     const m = p.models.find((x) => x.name === mp.name);
@@ -226,6 +309,7 @@ export function applyPatch(original, patch) {
         p.bindings.forEach((b) => {
           if (paths.has(b.path) && (b.field === fp.name || b.field.startsWith(`${fp.name}/`))) b.field = fp.rename + b.field.slice(fp.name.length);
         });
+        fieldNow.set(`${mp.name}.${fp.name}`, fp.rename);
         applied.push(`${m.name}.${fp.name} → ${fp.rename}`);
       }
     }
@@ -240,7 +324,21 @@ export function applyPatch(original, patch) {
     else if (mp.rename && mp.rename !== m.name) {
       if (!NAME.test(mp.rename) || p.models.some((x) => x.name === mp.rename || (x.name !== m.name && x.folder === plural(mp.rename)))) { ignored.push(`${m.name}: can't rename to "${mp.rename}"`); continue; }
       p = renameModel(p, m.name, mp.rename);
+      now.set(mp.name, mp.rename);
       applied.push(`model ${mp.name} → ${mp.rename}`);
+    }
+  }
+
+  for (const mg of patch?.merges ?? []) {
+    const label = `merge ${(mg.merge ?? []).join(', ')}`;
+    const merge = (mg.merge ?? []).map((n) => now.get(n) ?? n);
+    const fieldMap = (mg.fieldMap ?? []).map((x) => ({ ...x, model: now.get(x.model) ?? x.model, field: fieldNow.get(`${x.model}.${x.field}`) ?? x.field }));
+    try {
+      const r = mergeFromReview(p, { ...mg, merge, fieldMap });
+      p = r.proposal;
+      applied.push(`${label} → ${r.name} (${r.records} record${r.records === 1 ? '' : 's'})`);
+    } catch (e) {
+      ignored.push(`${label}: ${e.message}`);
     }
   }
   const errors = validateProposal(p);
