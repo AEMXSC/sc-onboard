@@ -388,10 +388,11 @@ test('review in parallel: groups of 12 at most, by page; renames de-duplicated a
     p.records.push({ path: `/r/main${i}s/default`, model: `main${i}`, title: 'x', data: { text: `Logo wall ${i}` } });
     p.decisions.push({ id: `main${i}`, decision: 'singleton', model: `main${i}`, reason: 'x', confidence: 0.75, routes: ['/'], screenshot: `screenshots/${i <= 10 ? 1 : 2}.jpg`, box: { x: 0, y: i * 100, w: 100, h: 100 } });
   }
-  const { MERGE_SYSTEM } = await import('../core/refine.js');
+  const { MERGE_SYSTEM, NAME_SYSTEM } = await import('../core/refine.js');
   const sent = [];
   const fetchFn = async (url, init) => {
     const body = JSON.parse(init.body);
+    if (body.system.startsWith(NAME_SYSTEM)) return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { renames: [] } }], usage: {} });
     if (body.system.startsWith(MERGE_SYSTEM)) return Response.json({ content: [{ type: 'tool_use', name: 'patch', input: { merges: [] } }], usage: {} });
     sent.push(body);
     const text = body.messages[0].content.find((c) => c.type === 'text').text;

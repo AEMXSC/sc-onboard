@@ -302,9 +302,8 @@ test('review merge: a merge that is unsafe is set aside with the reason, and cha
   const merges = [
     { merge: ['main7', 'nope'], into: 'hero' },
     { merge: ['main7', 'step'], into: 'hero' },
-    { merge: ['main7', 'logo-strip'], into: 'hero' },
     { merge: ['main7', '5px3'], into: 'hero', fieldMap: [{ model: 'main7', field: 'ctaUrl', to: 'title' }] },
-    { merge: ['main7', '5px3'], into: 'promo-bar' },
+    { merge: ['main7', '5px3'], into: 'steps' },
     { merge: ['main7'], into: 'hero' },
   ];
   const r = applyPatch(p, { models: [], merges });
@@ -313,9 +312,8 @@ test('review merge: a merge that is unsafe is set aside with the reason, and cha
   const why = r.ignored.join('\n');
   assert.match(why, /merge main7, nope: no model nope/);
   assert.match(why, /merge main7, step: step is a split list's items/);
-  assert.match(why, /merge main7, logo-strip: .*nothing in common/);
   assert.match(why, /merge main7, 5px3: ctaUrl \(url\) can't go into title \(text\)/);
-  assert.match(why, /merge main7, 5px3: can't be named "promo-bar"/);
+  assert.match(why, /merge main7, 5px3: can't be named "steps"/);
   assert.ok(!/merge main7:/.test(why), 'one model is no merge: dropped quietly');
 });
 
@@ -456,4 +454,52 @@ test('review names: machine-made names are spotted; the merge pass names them, a
   const r = await reviewWithApi(p, { apiKey: 'k', fetchFn });
   assert.ok(r.applied.includes('model main1 → try-cta-1'));
   assert.ok(r.ignored.includes('still unnamed: main14'), r.ignored.join('\n'));
+});
+test('review merge: merging into an existing kept model\'s name makes it a member; members need no field in common', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const r = applyPatch(reviewFixture(), { models: [], merges: [
+    { merge: ['main7', '5px3'], into: 'set-bg' },
+    { merge: ['promo-bar', 'logo-strip'], into: 'banner' },
+  ] });
+  assert.deepEqual(r.ignored, []);
+  assert.match(r.applied.join('\n'), /merge main7, 5px3 → set-bg \(3 records\)/);
+  assert.match(r.applied.join('\n'), /merge promo-bar, logo-strip → banner \(2 records\)/);
+  const out = r.proposal;
+  assertSound(out);
+  assert.equal(out.records.find((x) => x.model === 'banner' && x.data.featured).data.featured, out.records.find((x) => x.data.headline === 'Headline 3').path);
+  assert.deepEqual(out.models.find((m) => m.name === 'banner').schema.properties.variant.enum, ['promo-bar', 'logo-strip']);
+});
+
+test('hosted review: models the merge pass leaves unnamed get one more small request, for names only', async () => {
+  const { MERGE_SYSTEM, NAME_SYSTEM } = await import('../core/refine.js');
+  const { reviewWithApi } = await import('../core/review-api.js');
+  let naming = null;
+  const fetchFn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const text = typeof body.messages[0].content === 'string' ? body.messages[0].content : body.messages[0].content[0].text;
+    let input = { models: [] };
+    if (body.system.startsWith(MERGE_SYSTEM)) input = { merges: [], renames: Array.from({ length: 12 }, (_, i) => ({ name: `main${i + 1}`, rename: `cta-${i + 1}` })) };
+    if (body.system.startsWith(NAME_SYSTEM)) { naming = text; input = { renames: [{ name: 'main13', rename: 'docs-cta' }, { name: 'main14', rename: 'live-cta' }] }; }
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input }], usage: { input_tokens: 100, output_tokens: 10 } });
+  };
+  const r = await reviewWithApi(ctaFixture(), { apiKey: 'k', fetchFn });
+  assert.ok(naming.includes('"main13"') && naming.includes('"main14"') && !naming.includes('"main1"'), naming);
+  assert.ok(r.applied.includes('model main14 → live-cta'));
+  assert.ok(!r.ignored.some((x) => x.startsWith('still unnamed')), r.ignored.join('\n'));
+  assert.equal(r.costUsd, 4 * (100 * 3 + 10 * 15) / 1e6, 'two groups, the merge pass and the naming request');
+});
+
+test('CLI review: the naming request follows the merge pass when models are left unnamed', async () => {
+  const { MERGE_SYSTEM, NAME_SYSTEM } = await import('../core/refine.js');
+  const { refine } = await import('../runner/refine.mjs');
+  const systems = [];
+  const ask = async ({ system }) => {
+    systems.push(system === MERGE_SYSTEM ? 'merge' : system === NAME_SYSTEM ? 'name' : 'review');
+    if (system === NAME_SYSTEM) return { patch: { renames: Array.from({ length: 14 }, (_, i) => ({ name: `main${i + 1}`, rename: `cta-${i + 1}` })) }, costUsd: 0.01 };
+    return { patch: { merges: [], models: [] }, costUsd: 0.01 };
+  };
+  const r = await refine(ctaFixture(), { ask });
+  assert.deepEqual(systems, ['review', 'merge', 'name']);
+  assert.ok(!r.ignored.some((x) => x.startsWith('still unnamed')));
+  assert.equal(r.costUsd, 0.03);
 });

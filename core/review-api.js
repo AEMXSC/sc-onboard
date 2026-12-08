@@ -7,7 +7,7 @@
  * a caption without data is sent as text). A group that fails is reported in `ignored`; the others are kept.
  * Then one merge pass sees the whole catalog of kept models at once and merges those of the same kind.
  */
-import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, dedupeRenames, groupCandidates, reviewable, stillUnnamed, summarize } from './refine.js';
+import { MERGE_SCHEMA, MERGE_SYSTEM, NAME_SCHEMA, NAME_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, dedupeRenames, groupCandidates, reviewable, stillUnnamed, summarize, unnamed } from './refine.js';
 
 export const REVIEW_MODEL = 'claude-sonnet-5-5';
 // list prices per million tokens, for the run's cost line (estimated: check the current price list)
@@ -45,6 +45,17 @@ export async function reviewWithApi(proposal, { apiKey, model = REVIEW_MODEL, fe
     if (m.error) ignored.push(`The merge pass didn't run: ${m.error.message}`);
     else {
       const r = applyMergePass(p, m.patch);
+      p = r.proposal; applied.push(...r.applied); ignored.push(...r.ignored);
+    }
+  }
+  // what the merge pass left named from the markup (a refused merge's members): one small request, names only
+  if (unnamed(p).length) {
+    const text = `Name these models:\n${JSON.stringify(catalog(p, { only: unnamed(p) }))}`;
+    const n = await call(text, { apiKey, model, fetchFn, system: NAME_SYSTEM, schema: NAME_SCHEMA }).catch((error) => ({ error, usage: error.usage ?? {} }));
+    usage.input_tokens += n.usage.input_tokens ?? 0; usage.output_tokens += n.usage.output_tokens ?? 0;
+    if (n.error) ignored.push(`The naming request didn't run: ${n.error.message}`);
+    else {
+      const r = applyMergePass(p, { renames: n.patch.renames });
       p = r.proposal; applied.push(...r.applied); ignored.push(...r.ignored);
     }
   }

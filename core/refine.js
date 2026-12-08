@@ -5,7 +5,7 @@
  * and anything unsafe is ignored and reported.
  */
 import { plural } from '../importers/infer.js';
-import { jaccard, mergeModels, role, titleOf } from './merge-models.js';
+import { mergeModels, role, titleOf } from './merge-models.js';
 import { NAME, danglingReferences, decisionOf, slugify, validateProposal } from './proposal.js';
 import { kindOf, propertyFor } from './schema-map.js';
 
@@ -79,8 +79,8 @@ export const unnamed = (p) => reviewable(p).filter(machineName);
  * The merge pass's view: every kept model in a line or two (decision, records, pages, fields with kinds, two
  * short samples; `unnamed` when its name is machine-made), so one request sees the whole catalog. No images.
  */
-export function catalog(p, { chars = 50 } = {}) {
-  const names = reviewable(p);
+export function catalog(p, { chars = 50, only = null } = {}) {
+  const names = reviewable(p).filter((n) => !only || only.includes(n));
   return {
     app: p.app.url,
     pages: new Set(p.bindings.map((b) => b.route)).size,
@@ -236,6 +236,15 @@ export const MERGE_SCHEMA = {
   },
 };
 
+/** What the naming request is told: models still named from the markup, names only. */
+export const NAME_SYSTEM = `You name content types that a crawler inferred from a web app, before they are created in Adobe Experience
+Workspace. Each model here still has a name taken from the page's markup (main13s, 5px29). Give each one, in
+"renames", the name a content team would use for what its fields and samples hold: singular, lowercase, with dashes
+(pricing-explainer, live-step, framework-list), and a human title. Use the names as given; never invent models.`;
+
+/** The JSON Schema the naming request answers with. */
+export const NAME_SCHEMA = { type: 'object', required: ['renames'], properties: { renames: MERGE_SCHEMA.properties.renames } };
+
 /** The merge pass's answer ({ merges, renames }) applied as a patch. Returns { proposal, applied, ignored }. */
 export function applyMergePass(p, answer) {
   return applyPatch(p, dedupeRenames({ merges: answer?.merges ?? [], models: answer?.renames ?? [] }, p.models.map((m) => m.name)));
@@ -377,9 +386,10 @@ export function applyPatch(original, patch) {
 }
 
 /**
- * One of the review's merges, checked: two models or more, none a split list's items or named in Stardust,
- * a free name, fields with something in common, a field map that keeps each field's kind, and no reference
- * left pointing at nothing. Returns { proposal, name, records } (a new proposal) or throws why not.
+ * One of the review's merges, checked: two models or more, none a split list's items or named in Stardust, a free
+ * name (a kept model's name makes it a member), a field map that keeps each field's kind (fields are otherwise
+ * united, a field name with two kinds becomes two fields, and a variant tells the members apart), and no
+ * reference left pointing at nothing. Returns { proposal, name, records } (a new proposal) or throws why not.
  */
 function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
   const names = [...new Set(merge ?? [])];
@@ -390,12 +400,13 @@ function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
     if (follows) throw new Error(`${m.name} is a split list's items: it goes with ${follows}`);
     if (m.namedBy === 'stardust') throw new Error(`${m.name} was named in Stardust: kept as it is`);
   }
-  if (!NAME.test(into ?? '') || p.models.some((m) => !names.includes(m.name) && (m.name === into || m.folder === plural(into)))) throw new Error(`can't be named "${into}"`);
-  const roles = (m) => new Set(Object.entries(m.schema.properties).map(([f, x]) => role(f, x)));
-  for (const m of members) {
-    const others = new Set(members.filter((x) => x !== m).flatMap((x) => [...roles(x)]));
-    if (!jaccard(roles(m), others)) throw new Error(`${m.name} and the others have nothing in common`);
+  // into a kept model's name: that model absorbs them (the review is the judgment; fields need no role in common)
+  const host = p.models.find((m) => m.name === into && !names.includes(m.name));
+  if (host && reviewable(p).includes(host.name) && !p.decisions.find((d) => d.model === host.name)?.follows && host.namedBy !== 'stardust') {
+    names.push(host.name);
+    members.push(host);
   }
+  if (!NAME.test(into ?? '') || p.models.some((m) => !names.includes(m.name) && (m.name === into || m.folder === plural(into)))) throw new Error(`can't be named "${into}"`);
   const map = {};
   for (const { model, field, to } of fieldMap) {
     const prop = members.find((m) => m.name === model)?.schema.properties[field];
