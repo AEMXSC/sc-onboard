@@ -19,6 +19,7 @@ found (`core/proposal.js` documents its shape).
   You can't deploy: a maintainer runs `npx wrangler deploy` in `hosted/` and `frontdoor/` after review.
 - `core/` must stay isomorphic (no Node APIs): the Onboard screen imports it in the browser.
 - Deterministic work goes in `importers/` and `core/`; judgment goes to Claude (`runner/refine.mjs`), and its answer is checked by `core/refine.js` before it touches a proposal.
+- `core/consolidate.js` runs after the import, before the review: one type per kind of section, list items in their section, one collection per entity. Its word lists (`FAMILIES`, `ENTITY_WORDS`, `OTHER_SYSTEMS`) are where to tune it; `node scripts/consolidate-check.mjs --proposal <file>` shows a saved proposal before and after.
 - New source? Write `importers/<name>.js` that returns a proposal (`emptyProposal`), add a fixture test in `test/importers.test.js`, and let `core/merge.js` add the crawl's bindings.
 - **Never edit `core/score.js` or `examples/testbed/expected/` to make a run score better.** If the key is wrong, say so and fix it in its own commit, with why.
 - After an importer change: run the testbed in all three modes (`CONTENT_SOURCE=local|cms|cms-client`) and score each, and rerun a blind site (Contentful's marketing template is a good one). Report the numbers you got.

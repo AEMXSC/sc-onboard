@@ -1,6 +1,6 @@
 /*
  * One onboarding run, start to finish, wherever it runs (isomorphic):
- *   crawl → import (the pages, plus content JSON the app fetches in the browser) → review → proposal
+ *   crawl → import (the pages, plus content JSON the app fetches in the browser) → consolidate → review → proposal
  * What it runs on comes in:
  *   crawl(url, { maxRoutes, log, store })   core/crawl.js with a browser (Playwright, or Browser Rendering)
  *   store.put(name, data)                   the run's files (a folder, or R2)
@@ -9,6 +9,7 @@
  * Writes run.json (status, log, timings, counts, AI readability, cost), capture.json, screenshots,
  * proposal.json.
  */
+import { consolidate, modelCounts } from './consolidate.js';
 import { mergeImports } from './merge.js';
 import { slugify, validateProposal } from './proposal.js';
 import { readability } from './readability.js';
@@ -98,6 +99,12 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
       await note(`${api.sources[0].label}: ${api.models.length} types, ${api.records.length} entries`);
       return mergeImports(api, dom);
     });
+    // one type per kind of section, list items in their section, one collection per entity
+    const before = modelCounts(proposal);
+    const consolidated = consolidate(proposal);
+    proposal = consolidated.proposal;
+    run.consolidation = { before, after: modelCounts(proposal), pages: cap.routes.length, changes: consolidated.changes };
+    await note(`Consolidated: ${before.types} → ${run.consolidation.after.types} content types, ${before.records} → ${run.consolidation.after.records} records`);
     if (o.review && review) {
       proposal = await step('review', async () => {
         try {

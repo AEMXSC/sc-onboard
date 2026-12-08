@@ -41,7 +41,11 @@ function overview(run, p) {
 }
 
 function done(run) {
+  const c = run.consolidation;
   const items = [
+    c && item('Content model',
+      h('p', {}, `${c.after.types} content types for ${c.pages} pages (marketing sites usually have 10–20), with ${c.after.records} records. The page crawl found ${c.before.types} types and ${c.before.records} records; one type now serves every section of the same kind.`),
+      c.changes.length > 0 && h('ul', { class: 'changes' }, c.changes.map((x) => h('li', {}, x)))),
     run.review && item('AI review',
       h('p', { class: 'note' }, `${run.review.applied.length} changes passed the checks and were used; ${run.review.ignored.length} didn't and were set aside. Every change is listed here, and nothing is written until you apply.`),
       h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`)))),
