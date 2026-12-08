@@ -1,43 +1,19 @@
 /*
- * The Onboard screen: start a run, review its candidates (model, singleton or skip), see the
- * report (AI readability, cost, time) and apply it to Experience Workspace. Opened from
- * Experience Workspace it talks to the hosted runner (Cloudflare) with the author's own sign-in;
- * on localhost, to the local runner (sc-onboard serve).
+ * The Onboard screen, laid out as Experience Modernization Agent: start a run, review its
+ * candidates page by page (model, singleton or skip), see the report (AI readability, cost, time)
+ * and apply it to Experience Workspace. Opened from Experience Workspace it talks to the hosted
+ * runner (Cloudflare) with the author's own sign-in; on localhost, to the local runner (sc-onboard serve).
  * Everything shown comes from the app being onboarded: it is set as text, never as HTML.
  */
 import { decisionOf } from '../core/proposal.js';
 import { kindOf } from '../core/schema-map.js';
+import { renderReport } from './report.js';
+import { $, LOCAL, STATUS, STUDIO, ago, api, badge, busy, h, hooks, host, icon, shotUrl, state } from './ui.js';
 
-const $ = (id) => document.getElementById(id);
-const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
-const HOSTED_API = 'https://sc-onboard-api.compass-xsc.workers.dev';
-const API = LOCAL ? window.location.origin : HOSTED_API;
-const STUDIO = 'https://da.live/app/aemxsc/sc-studio/studio';
 const STEPS = [['crawl', 'Read the pages'], ['import', 'Propose models'], ['review', "Claude's review"]];
 const DECISIONS = [['model', 'Model'], ['singleton', 'Singleton'], ['skip', 'Skip']];
-
-const state = { runs: [], current: null, run: null, proposal: null, drift: null, tab: 'candidates', poll: null, token: null };
-
-/** An element: h('p', { class: 'x' }, 'text', child). Strings become text, never HTML. */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'style') Object.assign(el.style, v);
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...children.flat().filter((c) => c != null && c !== false));
-  return el;
-}
-
-async function api(path, init = {}) {
-  const auth = state.token ? { Authorization: `Bearer ${state.token}` } : {};
-  const res = await fetch(`${API}${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...auth, ...init.headers } });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-  return body;
-}
+const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Claude is reviewing the proposal' };
+const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 /** Inside Experience Workspace: the author's sign-in, sent with Apply. */
 async function ewToken() {
@@ -53,15 +29,14 @@ async function ewToken() {
   }
 }
 
-const ago = (iso) => {
-  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(iso).toLocaleDateString();
-};
-const STATUS = { running: 'Running', proposed: 'To review', applied: 'Applied', failed: 'Failed' };
-const badge = (status) => h('span', { class: `badge ${status}` }, STATUS[status] ?? status);
+/** A pop-up menu under its button: closes on a pick, a click elsewhere or Escape. */
+function menu(button, panel) {
+  const set = (open) => { panel.hidden = !open; button.setAttribute('aria-expanded', String(open)); };
+  button.addEventListener('click', (e) => { e.stopPropagation(); set(panel.hidden); });
+  panel.addEventListener('click', (e) => { if (e.target.closest('button, a')) set(false); });
+  document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target)) set(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { set(false); button.focus(); } });
+}
 
 /* ---- runs ---- */
 
@@ -75,6 +50,8 @@ async function loadRuns() {
 
 function showView(id) {
   for (const v of ['start-view', 'run-view', 'settings-view']) $(v).hidden = v !== id;
+  $('run-tabs').hidden = id !== 'run-view';
+  if (id !== 'run-view') $('switcher-label').textContent = id === 'settings-view' ? 'Settings' : 'New onboarding';
 }
 
 function showStart() {
@@ -87,11 +64,22 @@ function showStart() {
 
 async function openRun(name) {
   state.current = name;
-  state.filter = null; // each run opens on its own "To check" (or All)
+  state.filter = null;
+  state.q = '';
+  state.open = new Set();
+  state.closed = new Set();
+  state.seen = { len: null, at: [] };
+  state.rtab = 'overview';
   state.proposal = null;
   state.drift = null;
+  state.run = null;
   showView('run-view');
   $('run-title').textContent = name;
+  $('switcher-label').textContent = name;
+  const thumb = $('run-thumb');
+  thumb.textContent = '';
+  thumb.dataset.path = '';
+  thumb.style.backgroundImage = '';
   $('tab-candidates').replaceChildren();
   $('tab-report').replaceChildren();
   clearInterval(state.poll);
@@ -105,29 +93,90 @@ async function refreshRun() {
   const run = await api(`/api/runs/${name}`);
   if (name !== state.current) return;
   state.run = run;
-  const status = run.running ? 'running' : run.status;
-  $('run-badge').className = `badge ${status}`;
-  $('run-badge').textContent = STATUS[status] ?? status;
-  $('open-studio').href = `${STUDIO}?app=${encodeURIComponent(run.frontdoor ?? run.url)}`;
-  $('apply-open').disabled = !['proposed', 'applied'].includes(run.status);
-  $('prepare').disabled = !run.repo || run.preparing || !['proposed', 'applied'].includes(run.status);
-  $('prepare').textContent = run.preparing ? 'Preparing…' : 'Prepare code changes';
-  $('prepare').title = run.repo ? `Clone ${run.repo}, change the app, build and verify it` : 'This run has no app repository';
-  renderSteps(run);
-  $('run-error').hidden = !run.error;
-  $('run-error').textContent = run.error ? `This run stopped: ${run.error}` : '';
+  stamp(run);
+  renderHead(run);
   if (['proposed', 'applied'].includes(run.status) && !state.proposal) state.proposal = await api(`/api/runs/${name}/proposal`);
   state.drift = run.drift?.at && !run.drift.checking ? await api(`/api/runs/${name}/drift`).catch(() => null) : state.drift;
+  renderThumb(run);
+  renderSummary(run);
   render();
   if (!run.running && run.status !== 'running') loadRuns().catch(() => {});
 }
 
-function renderSteps(run) {
-  const busy = run.running || run.status === 'running';
-  $('steps').hidden = !busy;
-  if (!busy) return;
-  const at = STEPS.findIndex(([k]) => k === run.step);
-  $('steps').replaceChildren(...STEPS.map(([, label], i) => h('li', { class: i < at ? 'done' : i === at ? 'now' : '' }, label)));
+/** The log has no times: a line gets the time it was first seen here (lines there on opening get none). */
+function stamp(run) {
+  const n = run.log?.length ?? 0;
+  if (state.seen.len == null) state.seen.len = n;
+  for (let i = state.seen.len; i < n; i += 1) state.seen.at[i] ??= Date.now();
+}
+
+/* ---- the run's header: thumbnail, title, actions, progress, summary ---- */
+
+function renderHead(run) {
+  const status = run.running ? 'running' : run.status;
+  $('run-badge').className = `badge ${status}`;
+  $('run-badge').textContent = STATUS[status] ?? status;
+  $('run-link').href = run.frontdoor ?? run.url;
+  $('run-link').textContent = (run.frontdoor ?? run.url).replace(/^https?:\/\//, '');
+  $('switcher-label').textContent = host(run.url);
+  $('open-studio').href = `${STUDIO}?app=${encodeURIComponent(run.frontdoor ?? run.url)}`;
+  $('open-studio').hidden = !(run.frontdoor || run.status === 'applied'); // SC Studio needs the onboarded app
+  $('apply-open').disabled = !['proposed', 'applied'].includes(run.status);
+  $('prepare').disabled = !run.repo || run.preparing || !['proposed', 'applied'].includes(run.status);
+  $('prepare').textContent = run.preparing ? 'Preparing…' : 'Prepare code changes';
+  $('prepare').title = run.repo ? `Clone ${run.repo}, change the app, build and verify it` : 'This run has no app repository';
+  $('run-error').hidden = !run.error;
+  $('run-error').textContent = run.error ? `This run stopped: ${run.error}` : '';
+  renderProgress(run);
+  $('run-menu').replaceChildren(
+    h('a', { class: 'menu-item', href: run.url, target: '_blank', rel: 'noopener' }, 'Open the app'),
+    run.frontdoor && h('a', { class: 'menu-item', href: run.frontdoor, target: '_blank', rel: 'noopener' }, 'Open the front door'),
+    h('button', { type: 'button', class: 'menu-item', onclick: () => refreshRun() }, 'Refresh'),
+    h('button', { type: 'button', class: 'menu-item', onclick: showStart }, 'New onboarding'));
+}
+
+function renderProgress(run) {
+  const at = Math.max(0, STEPS.findIndex(([k]) => k === run.step));
+  const pct = busy(run) ? Math.round(((at + 0.5) / STEPS.length) * 100) : 100;
+  const bar = $('run-progress');
+  bar.className = `progress ${busy(run) ? 'running' : run.status}`;
+  bar.setAttribute('aria-valuenow', String(pct));
+  bar.setAttribute('aria-valuetext', busy(run) ? `${STEPS[at][1]}: step ${at + 1} of ${STEPS.length}` : STATUS[run.status] ?? run.status);
+  bar.firstElementChild.style.width = `${pct}%`;
+}
+
+/** The first page's screenshot (the latest page while reading), else the app's first letter. */
+function renderThumb(run) {
+  const el = $('run-thumb');
+  const read = (run.log ?? []).filter((l) => l.startsWith('read ')).length;
+  const path = state.proposal?.decisions.find((d) => d.screenshot)?.screenshot ?? (busy(run) && read ? `screenshots/${read}.jpg` : null);
+  if (!el.style.backgroundImage) el.textContent = host(run.url).replace(/^www\./, '').charAt(0).toUpperCase();
+  if (!path || el.dataset.path === path) return;
+  el.dataset.path = path;
+  shotUrl(path).then((u) => {
+    const img = new Image();
+    img.onload = () => { if (el.dataset.path === path) { el.style.backgroundImage = `url("${u}")`; el.textContent = ''; } };
+    img.src = u;
+  }).catch(() => {});
+}
+
+function settle(p) {
+  for (const d of p.decisions) d.decision = decisionOf(p, d); // a split list's items go with their parent
+}
+
+function renderSummary(run) {
+  const p = state.proposal;
+  const cov = Object.values(run.coverage ?? {});
+  let text = '';
+  if (busy(run)) text = 'A run usually takes 30 seconds to 2 minutes. It carries on if you close this page.';
+  else if (cov.length) text = `${cov.reduce((n, c) => n + c.records.found, 0)} of ${cov.reduce((n, c) => n + c.records.expected, 0)} records marked for SC Studio`;
+  else if (run.applied) text = `Applied ${ago(run.applied.at)}: ${run.applied.writes} writes${run.applied.failed.length ? `, ${run.applied.failed.length} failed` : ''}`;
+  else if (p) {
+    settle(p);
+    const kept = p.decisions.filter((d) => d.decision !== 'skip' && d.model).length;
+    text = `${kept} models to create, ${p.decisions.length - kept} set aside. Change any call before you apply`;
+  }
+  $('run-summary').replaceChildren(text, ...(!busy(run) && run.status !== 'failed' ? [' · ', h('button', { type: 'button', class: 'link', onclick: () => { state.tab = 'report'; state.rtab = 'overview'; render(); } }, 'See the report')] : []));
 }
 
 function render() {
@@ -139,16 +188,7 @@ function render() {
   else renderReport();
 }
 
-/* ---- candidates ---- */
-
-const shots = new Map();
-/** A screenshot's address the page can use (the hosted runner needs the session, which CSS can't send). */
-function shotUrl(path) {
-  const url = `${API}/api/runs/${state.current}/${path}`;
-  if (!state.token) return Promise.resolve(url);
-  if (!shots.has(url)) shots.set(url, fetch(url, { headers: { Authorization: `Bearer ${state.token}` } }).then((r) => r.blob()).then((b) => URL.createObjectURL(b)));
-  return shots.get(url);
-}
+/* ---- pages: the candidates, page by page, and the activity ---- */
 
 function crop(d) {
   if (!d.screenshot || !d.box) return h('div', { class: 'crop none' }, d.model ? 'Not shown on the pages read' : '');
@@ -178,250 +218,191 @@ async function decide(d, decision) {
     await api(`/api/runs/${state.current}/decisions`, { method: 'PUT', body: JSON.stringify({ id: d.id, decision }) });
     d.decision = decision;
     renderCandidates();
+    renderSummary(state.run);
   } catch (e) {
     window.alert(`That change wasn't saved: ${e.message}`);
   }
 }
 
-const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Claude is reviewing the proposal' };
-const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+function renderCandidates() {
+  const box = $('tab-candidates');
+  const typing = document.activeElement?.matches?.('.search input');
+  box.replaceChildren(h('div', { class: 'pages-layout' }, state.proposal ? pagesList(state.proposal) : livePages(state.run), activity(state.run)));
+  if (typing) {
+    const input = box.querySelector('.search input');
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+}
 
-/** While a run works: what it is doing, for how long, each page read so far and the latest page. */
-function liveRun(run) {
-  const read = (run.log ?? []).filter((l) => l.startsWith('read '));
-  const since = Date.parse(run.startedAt) || Date.now();
-  const time = h('span', { class: 'live-time' }, clock(Date.now() - since));
-  const tick = setInterval(() => { if (!time.isConnected) clearInterval(tick); else time.textContent = clock(Date.now() - since); }, 1000);
-  const shot = h('div', { class: 'live-shot' }, h('span', { class: 'note' }, 'The first page shows here once it is read'));
+/** A list row: a toggle (chevron, dot, title), then status text and actions on the right. */
+function row({ cls = '', open, onToggle, dot, title, sub, status, actions, spin }) {
+  const lead = [
+    onToggle ? icon(open ? 'chevrondown' : 'chevronright') : h('span', { class: 'chev-space' }),
+    spin ? h('span', { class: 'spinner small', 'aria-hidden': 'true' }) : h('span', { class: `dot ${dot ?? ''}`, 'aria-hidden': 'true' }),
+    h('span', { class: 'row-title' }, title), sub && h('span', { class: 'row-sub' }, sub),
+  ];
+  return h('div', { class: `item-row ${cls}` },
+    onToggle ? h('button', { type: 'button', class: 'row-toggle', 'aria-expanded': String(open), onclick: onToggle }, lead) : h('span', { class: 'row-toggle' }, lead),
+    h('span', { class: 'row-status' }, status ?? ''),
+    h('span', { class: 'row-actions' }, actions ?? []));
+}
+
+const pageLink = (route) => {
+  try {
+    return h('a', { class: 'icon round small', href: new URL(route, state.run.url).href, target: '_blank', rel: 'noopener', title: `Open ${route} in the app`, 'aria-label': `Open ${route} in the app` }, icon('globe'));
+  } catch {
+    return null;
+  }
+};
+
+/** While a run works: each page read so far, the page being read and the latest page's screenshot. */
+function livePages(run) {
+  const read = (run?.log ?? []).filter((l) => l.startsWith('read '));
+  if (!busy(run)) return h('div', { class: 'pages-col' }, h('p', { class: 'empty' }, run?.status === 'failed' ? '' : 'The proposal shows here when the run is done.'));
+  const rows = read.map((l) => {
+    const [route, rest] = l.slice(5).split(': ');
+    return row({ dot: 'ok', title: route, sub: rest, status: 'Read', actions: pageLink(route) });
+  });
+  rows.push(row({ spin: true, title: run.step === 'crawl' ? (read.length ? 'The next page' : 'The first page') : DOING[run.step] ?? 'Working', status: run.step === 'crawl' ? 'Reading' : 'Working' }));
+  const shot = h('div', { class: 'live-shot' });
   if (read.length) {
     shotUrl(`screenshots/${read.length}.jpg`).then((u) => {
-      shot.replaceChildren(h('img', { src: u, alt: `The last page read: ${read.at(-1).slice(5).split(':')[0]}` }));
+      const img = h('img', { src: u, alt: `The last page read: ${read.at(-1).slice(5).split(':')[0]}` });
+      img.onload = () => shot.replaceChildren(h('p', { class: 'note' }, 'The last page read'), img);
     }).catch(() => {});
   }
-  return h('div', { class: 'live' },
-    h('div', { class: 'live-head' },
-      h('span', { class: 'spinner', 'aria-hidden': 'true' }),
-      h('div', {},
-        h('p', { class: 'live-now', role: 'status' }, `${DOING[run.step] ?? 'Working'}${run.step === 'crawl' ? ` of ${new URL(run.url).host}` : ''}…`),
-        h('p', { class: 'note' }, time, ` · ${read.length} page${read.length === 1 ? '' : 's'} read · a run usually takes 30 seconds to 2 minutes`))),
-    h('div', { class: 'live-body' },
-      h('ul', { class: 'live-pages' }, ...(read.length ? read.map((l) => {
-        const [route, rest] = l.slice(5).split(': ');
-        return h('li', {}, h('span', { class: 'ok', 'aria-hidden': 'true' }, '✓'), h('code', {}, route), h('span', { class: 'note' }, rest ?? ''));
-      }) : [h('li', { class: 'note' }, 'Opening the first page in a browser…')]),
-        ...(run.log ?? []).filter((l) => !l.startsWith('read ')).slice(-3).map((l) => h('li', { class: 'note' }, l))),
+  return h('div', { class: 'pages-col' },
+    h('div', { class: 'pages-bar' }, h('div', { class: 'filters' },
+      h('span', { class: 'filter is-selected' }, 'All pages', h('span', { class: 'count' }, String(read.length))),
+      h('span', { class: 'filter' }, h('span', { class: 'dot running' }), 'Reading'))),
+    h('div', { class: 'pages-scroll' },
+      read.length || run.step === 'crawl' ? h('div', { class: 'list' }, rows) : null,
+      !read.length && h('p', { class: 'empty' }, 'Your pages show here as they are read.'),
       shot));
 }
 
-function renderCandidates() {
-  const p = state.proposal;
-  const box = $('tab-candidates');
-  if (!p) {
-    const r = state.run;
-    box.replaceChildren(r && (r.running || r.status === 'running') ? liveRun(r)
-      : h('p', { class: 'note' }, r?.status === 'failed' ? '' : 'The proposal shows here when the run is done.'));
-    return;
-  }
-  for (const d of p.decisions) d.decision = decisionOf(p, d); // a split list's items go with their parent
-  const kept = p.decisions.filter((d) => d.decision !== 'skip' && d.model);
-  const records = (m) => p.records.filter((r) => r.model === m);
-  // what to look at: the uncertain calls first, the rest a click away
-  const views = {
-    check: ['To check', (d) => d.confidence < 0.7],
-    kept: ['Kept', (d) => d.decision !== 'skip' && d.model],
-    skipped: ['Set aside', (d) => d.decision === 'skip' || !d.model],
-    all: ['All', () => true],
-  };
-  if (!views[state.filter]) state.filter = p.decisions.some(views.check[1]) ? 'check' : 'all';
-  const shown = p.decisions.filter(views[state.filter][1]);
-  const filters = h('div', { class: 'segmented filters', role: 'group', 'aria-label': 'Show' },
-    Object.entries(views).map(([k, [label, test]]) => h('button', {
-      type: 'button', class: `segment${state.filter === k ? ' is-selected' : ''}`, 'aria-pressed': String(state.filter === k),
+const KIND = (d) => (!d.model || d.decision === 'skip' ? 'skip' : d.decision);
+const VIEWS = {
+  all: ['All', () => true],
+  check: ['To check', (d) => d.confidence < 0.7],
+  model: ['Model', (d) => KIND(d) === 'model'],
+  singleton: ['Singleton', (d) => KIND(d) === 'singleton'],
+  skip: ['Skip', (d) => KIND(d) === 'skip'],
+};
+
+function pagesList(p) {
+  settle(p);
+  if (!VIEWS[state.filter]) state.filter = 'all';
+  const filters = h('div', { class: 'filters', role: 'group', 'aria-label': 'Show' },
+    Object.entries(VIEWS).filter(([k, [, test]]) => k === 'all' || k === state.filter || p.decisions.some(test)).map(([k, [label, test]]) => h('button', {
+      type: 'button', class: `filter${state.filter === k ? ' is-selected' : ''}`, 'aria-pressed': String(state.filter === k),
       onclick: () => { state.filter = k; renderCandidates(); },
-    }, `${label} (${p.decisions.filter(test).length})`)));
-  const cards = [...shown].sort((a, b) => (a.decision === 'skip') - (b.decision === 'skip')).map((d) => {
+    }, k !== 'all' && h('span', { class: `dot ${k}` }), label, h('span', { class: 'count' }, String(p.decisions.filter(test).length)))));
+  const list = h('div', { class: 'list' });
+  const draw = () => {
+    const groups = candidateGroups(p);
+    list.replaceChildren(...(groups.length ? groups : [h('p', { class: 'empty' }, 'Nothing here.')]));
+  };
+  const search = h('label', { class: 'search' }, icon('search'), h('input', {
+    type: 'search', placeholder: 'Search candidates', 'aria-label': 'Search candidates', value: state.q, oninput: (e) => { state.q = e.target.value; draw(); },
+  }));
+  draw();
+  return h('div', { class: 'pages-col' }, h('div', { class: 'pages-bar' }, filters, h('span', { class: 'spacer' }), search), h('div', { class: 'pages-scroll' }, list));
+}
+
+/** The shown candidates, grouped by the first page they're on; set-aside ones last. */
+function candidateGroups(p) {
+  const q = state.q.trim().toLowerCase();
+  const match = (d) => {
     const m = p.models.find((x) => x.name === d.model);
-    const parent = d.follows && p.models.find((x) => x.name === d.follows);
-    const source = m ? Object.values(m.fieldSources ?? {})[0] ?? 'dom' : null;
-    const rs = m ? records(m.name) : [];
-    return h('article', { class: `candidate${d.decision === 'skip' ? ' skip' : ''}` },
-      crop(d),
-      h('div', { class: 'candidate-body' },
-        h('div', { class: 'candidate-head' },
-          h('h3', { class: 'candidate-title' }, m?.title ?? 'Not content'),
-          m && h('span', { class: 'candidate-name' }, m.name)),
-        h('div', { class: 'candidate-meta' },
-          m && h('span', { class: 'pill' }, `${rs.length} ${rs.length === 1 ? 'record' : 'records'}`),
-          source && h('span', { class: `pill${source === 'dom' ? '' : ' api'}` }, source === 'dom' ? 'From the page' : `From ${source[0].toUpperCase()}${source.slice(1)}`),
-          m?.namedBy === 'stardust' && h('span', { class: 'pill api' }, 'Named in Stardust'),
-          d.confidence < 0.7 && h('span', { class: 'pill low' }, 'Check this'),
-          d.routes?.length && h('span', { class: 'pill' }, d.routes.length > 2 ? `${d.routes.length} pages` : d.routes.join(', '))),
-        h('p', { class: 'reason' }, d.reason),
-        m && parent && h('p', { class: 'note' }, `Kept with ${parent.title}`),
-        m && !parent && h('div', { class: 'segmented', role: 'group', 'aria-label': `Decision for ${m.title}` },
-          DECISIONS.filter(([v]) => v !== 'singleton' || rs.length <= 1).map(([v, label]) => h('button', {
-            type: 'button', class: `segment${d.decision === v ? ' is-selected' : ''}`, 'aria-pressed': String(d.decision === v), onclick: () => decide(d, v),
-          }, label))),
-        m && d.decision !== 'skip' && h('ul', { class: 'fields' }, fieldRows(m, rs))));
+    return !q || [m?.title, m?.name, d.reason, ...(d.routes ?? [])].join(' ').toLowerCase().includes(q);
+  };
+  const byRoute = new Map();
+  for (const d of p.decisions.filter(VIEWS[state.filter][1]).filter(match)) {
+    const route = d.routes?.[0] ?? '';
+    byRoute.set(route, [...(byRoute.get(route) ?? []), d]);
+  }
+  return [...byRoute].map(([route, ds]) => {
+    const open = !state.closed.has(route);
+    const kept = ds.filter((d) => KIND(d) !== 'skip').length;
+    const toggle = () => { if (open) state.closed.add(route); else state.closed.delete(route); renderCandidates(); };
+    return h('div', { class: 'group' },
+      row({ cls: 'group-row', open, onToggle: toggle, dot: kept ? 'ok' : 'off', title: route || 'Not on the pages read', status: `${kept} of ${ds.length} kept`, actions: route && pageLink(route) }),
+      open && [...ds].sort((a, b) => (KIND(a) === 'skip') - (KIND(b) === 'skip')).map((d) => candidateRow(p, d)));
   });
-  box.replaceChildren(
-    h('p', { class: 'summary-line' }, `${kept.length} models to create, ${p.decisions.length - kept.length} set aside. Change any call before you apply.`),
-    filters,
-    cards.length ? h('div', { class: 'candidates' }, cards) : h('p', { class: 'note' }, 'Nothing here.'),
-  );
 }
 
-/* ---- report ---- */
-
-function kpi(label, value, note) {
-  return h('div', { class: 'kpi' }, h('div', { class: 'kpi-label' }, label), h('div', { class: 'kpi-value' }, value), note && h('div', { class: 'kpi-note' }, note));
+function candidateRow(p, d) {
+  const m = p.models.find((x) => x.name === d.model);
+  const parent = d.follows && p.models.find((x) => x.name === d.follows);
+  const open = state.open.has(d.id);
+  const toggle = () => { if (open) state.open.delete(d.id); else state.open.add(d.id); renderCandidates(); };
+  const status = !m ? 'Not content' : parent ? `With ${parent.title}` : { model: 'Model', singleton: 'Singleton', skip: 'Skipped' }[d.decision] ?? d.decision;
+  return h('div', { class: `candidate${KIND(d) === 'skip' ? ' skip' : ''}` },
+    row({ cls: 'cand-row', open, onToggle: toggle, dot: d.confidence < 0.7 ? 'check' : KIND(d), title: m?.title ?? 'Not content', sub: m?.name, status: d.confidence < 0.7 ? [h('span', { class: 'flag' }, 'Check this'), status] : status }),
+    open && candidateDetail(p, d, m, parent));
 }
 
-function renderReport() {
-  const run = state.run;
-  const p = state.proposal;
-  const box = $('tab-report');
-  if (!run) return;
-  const ai = run.readability?.before;
-  const kept = p ? p.decisions.filter((d) => d.decision !== 'skip' && d.model).length : '–';
-  const coverage = Object.entries(run.coverage ?? {});
-  box.replaceChildren(h('div', { class: 'report' },
-    h('div', { class: 'kpis' },
-      kpi('Pages read', run.counts?.pages ?? '–', run.counts ? `${run.counts.elements} elements` : null),
-      kpi('Models', kept, p ? `${p.records.length} records · ${p.bindings.length} bindings` : null),
-      kpi('AI readability', ai ? `${ai.overall.pct}%` : '–', 'of the content is in the HTML before any script runs'),
-      kpi('AI cost', `$${(run.cost?.aiUsd ?? 0).toFixed(3)}`, "Claude's review"),
-      kpi('Time', run.timings?.total ? `${Math.round(run.timings.total / 1000)}s` : '–', Object.entries(run.timings ?? {}).filter(([k]) => k !== 'total').map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' · '))),
-    ai && h('h3', {}, 'What AI crawlers can read, page by page'),
-    ai && h('p', { class: 'note' }, 'GPTBot, ClaudeBot and most SEO tools read the HTML as served and run no scripts. Content rendered in the browser is invisible to them. After onboarding, the app reads its records on the server, so the content is in the HTML.'),
-    ai && h('table', { class: 'table' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', {}, 'Readable'), h('th', {}, ''), h('th', {}, 'Missing, for example'))),
-      h('tbody', {}, ai.routes.map((r) => h('tr', {},
-        h('td', {}, r.route),
-        h('td', {}, `${r.pct}%`),
-        h('td', {}, h('div', { class: `bar${r.pct < 90 ? ' low' : ''}` }, h('span', { style: { width: `${r.pct}%` } }))),
-        h('td', {}, r.missing[0] ?? ''))))),
-    run.review && h('h3', {}, "Claude's review"),
-    run.review && h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`))),
-    run.applied && h('h3', {}, 'Applied'),
-    run.applied && h('p', {}, `${new Date(run.applied.at).toLocaleString()}: ${run.applied.writes} writes${run.applied.failed.length ? `, failed: ${run.applied.failed.join(', ')}` : ', all done'}.`),
-    run.applied?.log?.length && h('pre', { class: 'log' }, run.applied.log.join('\n')),
-    run.frontdoor && state.token && h('div', { class: 'actions' },
-      h('a', { href: run.frontdoor, target: '_blank', rel: 'noopener' }, run.frontdoor),
-      h('button', { type: 'button', onclick: (e) => setUpAddress(e.currentTarget) }, 'Set up the address again'),
-      run.address && h('span', { class: 'status' }, run.address.line)),
-    run.frontdoor && run.frontdoorErrors && h('p', { class: run.frontdoorErrors.day ? 'alert' : 'note' },
-      `Front door errors in the last day: ${run.frontdoorErrors.day}`,
-      run.frontdoorErrors.last ? ` (latest: ${run.frontdoorErrors.last.path}, ${run.frontdoorErrors.last.reason})` : ''),
-    run.status === 'applied' && h('h3', {}, 'Drift'),
-    run.status === 'applied' && driftPanel(run),
-    coverage.length > 0 && h('h3', {}, 'Marked for SC Studio, page by page'),
-    coverage.length > 0 && h('table', { class: 'table' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', {}, 'Records'), h('th', {}, 'Fields'), h('th', {}, 'Measured'), h('th', {}, 'Missing, for example'))),
-      h('tbody', {}, coverage.map(([route, c]) => h('tr', {},
-        h('td', {}, route),
-        h('td', {}, h('span', { class: c.records.found < 0.8 * c.records.expected ? 'pill low' : null }, `${c.records.found} of ${c.records.expected} records`)),
-        h('td', {}, `${c.fields.found} of ${c.fields.expected} fields`),
-        h('td', {}, ago(c.at)),
-        h('td', {}, (c.missing ?? []).slice(0, 3).join(', ')))))),
-    run.pr && h('h3', {}, 'Code changes'),
-    run.pr && prPanel(run),
-    h('h3', {}, 'Log'),
-    h('pre', { class: 'log' }, (run.log ?? []).join('\n'))));
+function candidateDetail(p, d, m, parent) {
+  const source = m ? Object.values(m.fieldSources ?? {})[0] ?? 'dom' : null;
+  const rs = m ? p.records.filter((r) => r.model === m.name) : [];
+  return h('div', { class: 'cand-detail' },
+    crop(d),
+    h('div', { class: 'cand-body' },
+      h('div', { class: 'candidate-meta' },
+        m && h('span', { class: 'pill' }, `${rs.length} ${rs.length === 1 ? 'record' : 'records'}`),
+        source && h('span', { class: `pill${source === 'dom' ? '' : ' api'}` }, source === 'dom' ? 'From the page' : `From ${source[0].toUpperCase()}${source.slice(1)}`),
+        m?.namedBy === 'stardust' && h('span', { class: 'pill api' }, 'Named in Stardust'),
+        d.confidence < 0.7 && h('span', { class: 'pill low' }, 'Check this'),
+        d.routes?.length && h('span', { class: 'pill' }, d.routes.length > 2 ? `${d.routes.length} pages` : d.routes.join(', '))),
+      h('p', { class: 'reason' }, d.reason),
+      m && parent && h('p', { class: 'note' }, `Kept with ${parent.title}`),
+      m && !parent && h('div', { class: 'segmented', role: 'group', 'aria-label': `Decision for ${m.title}` },
+        DECISIONS.filter(([v]) => v !== 'singleton' || rs.length <= 1).map(([v, label]) => h('button', {
+          type: 'button', class: `segment${d.decision === v ? ' is-selected' : ''}`, 'aria-pressed': String(d.decision === v), onclick: () => decide(d, v),
+        }, label))),
+      m && d.decision !== 'skip' && h('ul', { class: 'fields' }, fieldRows(m, rs))));
 }
 
-/** What the app changed since the import (the daily check): take the app's text, or keep Experience Workspace's. */
-function driftPanel(run) {
-  const d = run.drift ?? {};
-  const changed = state.drift?.changed ?? [];
-  return h('div', {},
-    h('p', { class: 'note' }, 'Each day at 06:00 UTC, the app is read again and compared with what was imported.',
-      !d.checking && h('button', { type: 'button', onclick: (e) => checkDrift(e.currentTarget) }, 'Check the app for changes now')),
-    d.error && h('p', { class: 'alert' }, `The last drift check stopped: ${d.error}`),
-    d.checking && h('p', { class: 'note' }, 'Checking the app for changes…'),
-    d.at && h('p', { class: 'note' }, `Checked ${ago(d.at)}: ${d.changed} changed in the app since the import, ${d.missing} no longer found (the layout changed), ${d.editedInEw} edited in Experience Workspace (it wins).`),
-    changed.length > 0 && h('ul', { class: 'changes' }, changed.map((c) => h('li', {},
-      h('p', {}, h('code', {}, c.route), ` ${c.path} · ${c.field}`),
-      h('p', { class: 'note' }, `Was: ${c.was}`),
-      h('p', {}, `Now: ${String(c.now).replace(/<[^>]+>/g, ' ')}`),
-      h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'primary', onclick: (e) => resolveDrift(e.currentTarget, c, 'take') }, "Take the app's text"),
-        h('button', { type: 'button', onclick: (e) => resolveDrift(e.currentTarget, c, 'keep') }, "Keep Experience Workspace's"))))));
+/** The Activity column: what the run is doing now, then its log, newest first. */
+function activity(run) {
+  if (!run) return null;
+  const log = run.log ?? [];
+  const items = [
+    { at: Date.parse(run.startedAt), text: `Started onboarding ${host(run.url)}.` },
+    ...log.map((l, i) => ({ at: state.seen.at[i] ?? (i === log.length - 1 && !busy(run) ? Date.parse(run.finishedAt) : null), text: l.startsWith('read ') ? `Read ${l.slice(5)}` : `${l.charAt(0).toUpperCase()}${l.slice(1)}` })),
+    run.applied && { at: Date.parse(run.applied.at), text: `Applied to Experience Workspace: ${run.applied.writes} writes.` },
+    run.drift?.at && { at: Date.parse(run.drift.at), text: `Checked the app for changes: ${run.drift.changed} changed.` },
+  ].filter(Boolean).reverse();
+  const time = (at) => {
+    if (!Number.isFinite(at)) return '';
+    const t = new Date(at);
+    const hm = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return t.toDateString() === new Date().toDateString() ? hm : `${t.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${hm}`;
+  };
+  return h('aside', { class: 'activity', 'aria-label': 'Activity' },
+    h('h2', { class: 'activity-title' }, 'Activity'),
+    busy(run) && nowPill(run),
+    h('ol', { class: 'activity-list' }, items.map((x) => h('li', {}, h('time', {}, time(x.at)), h('span', {}, x.text)))));
 }
 
-/** Starts a drift check now (it reads the app again, so it takes a minute or two). */
-async function checkDrift(button) {
-  button.disabled = true;
-  try {
-    await api(`/api/runs/${state.current}/drift`, { method: 'POST' });
-  } catch (e) {
-    window.alert(`The check didn't start: ${e.message}`);
-  }
-  await refreshRun();
-}
-
-/** take: writes the app's text to the record with the person's own sign-in; keep: hides it until the app's text changes again. */
-async function resolveDrift(button, c, how) {
-  // one at a time: every change's buttons wait for this one (the runner takes one per run)
-  const all = [...(button.closest('.changes')?.querySelectorAll('button') ?? [button])];
-  all.forEach((b) => { b.disabled = true; });
-  try {
-    await api(`/api/runs/${state.current}/drift/${how}`, { method: 'POST', body: JSON.stringify({ path: c.path, field: c.field }) });
-  } catch (e) {
-    window.alert(how === 'take' ? `The app's text wasn't written: ${e.message}` : `That wasn't saved: ${e.message}`);
-  }
-  await refreshRun();
-}
-
-function prPanel(run) {
-  const pr = run.pr;
-  if (pr.error) return h('p', { class: 'alert' }, `Preparing the changes stopped: ${pr.error}`);
-  if (run.preparing) {
-    const steps = { download: 'Downloading the repository', install: 'Installing the app', change: 'Claude is changing the app', build: 'Building the app, before and after', verify: 'Comparing the pages, before and after' };
-    return h('div', {},
-      h('p', { class: 'note' }, `${steps[pr.step] ?? 'Cloning, changing the app with Claude Code, building and verifying'}…`),
-      pr.log?.length && h('pre', { class: 'log' }, pr.log.join('\n')));
-  }
-  const v = run.verify;
-  return h('div', {},
-    h('p', {}, `Branch ${pr.branch} of ${pr.repo}${pr.appDir && pr.appDir !== '.' ? ` (${pr.appDir})` : ''}. Claude Code: ${(pr.ai?.usd ?? 0).toFixed(3)}, ${pr.ai?.turns ?? '?'} turns.`),
-    v && h('div', { class: 'kpis' },
-      kpi('Parity', `${v.parity}%`, 'every text shown before is still shown'),
-      kpi('Marked for SC Studio', `${v.recordsMarked}/${v.recordsExpected}`, 'records'),
-      kpi('AI readability after', `${v.readabilityAfter.overall.pct}%`, run.readability?.before ? `was ${run.readability.before.overall.pct}%` : null)),
-    pr.ai?.summary && h('p', {}, pr.ai.summary),
-    h('pre', { class: 'log' }, pr.stat || '(no changes)'),
-    pr.url ? h('p', {}, h('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `PR: ${pr.url}`))
-      : h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'primary', disabled: !pr.ready, onclick: openPr }, 'Open PR'),
-        !pr.ready && h('span', { class: 'status' }, 'Not ready: parity must be 100% with records marked.')));
-}
-
-async function setUpAddress(button) {
-  button.disabled = true;
-  button.textContent = 'Setting up…';
-  try {
-    await api(`/api/runs/${state.current}/address`, { method: 'POST', body: '{}' });
-  } catch (e) {
-    window.alert(`The address wasn't set up: ${e.message}`);
-  }
-  await refreshRun();
-}
-
-async function openPr() {
-  if (!window.confirm(`Commit, push ${state.run.pr.branch} and open a PR on ${state.run.pr.repo}?`)) return;
-  try {
-    await api(`/api/runs/${state.current}/pr/open`, { method: 'POST', body: '{}' });
-    await refreshRun();
-  } catch (e) {
-    window.alert(`The PR wasn't opened: ${e.message}`);
-  }
+/** While running: what it does, the step and for how long. */
+function nowPill(run) {
+  const at = Math.max(0, STEPS.findIndex(([k]) => k === run.step));
+  const since = Date.parse(run.startedAt) || Date.now();
+  const time = h('span', { class: 'live-time' }, clock(Date.now() - since));
+  const tick = setInterval(() => { if (!time.isConnected) clearInterval(tick); else time.textContent = clock(Date.now() - since); }, 1000);
+  return h('p', { class: 'now-pill', role: 'status' },
+    h('span', { class: 'spinner small', 'aria-hidden': 'true' }),
+    h('span', {}, `${DOING[run.step] ?? 'Working'}${run.step === 'crawl' ? ` of ${host(run.url)}` : ''}…`, h('br'), h('span', { class: 'note' }, `Step ${at + 1} of ${STEPS.length} · `, time)));
 }
 
 async function prepare() {
   try {
     await api(`/api/runs/${state.current}/pr`, { method: 'POST', body: JSON.stringify({ repo: state.run.repo, appDir: state.run.appDir }) });
     state.tab = 'report';
+    state.rtab = 'overview';
     await refreshRun();
   } catch (e) {
     window.alert(`Couldn't start: ${e.message}`);
@@ -498,7 +479,7 @@ function renderSettings() {
   const st = state.settings;
   const f = $('settings');
   const c = st.status;
-  const row = (on, text) => h('li', {}, h('span', { class: `dot${on ? ' on' : ''}` }), text);
+  const row = (on, text) => h('li', {}, h('span', { class: `dot${on ? ' ok' : ''}` }), text);
   $('connections').replaceChildren(
     c.github.app
       ? row(c.github.connected, h('span', {}, `GitHub: the ${c.github.app} App, on ${c.github.repos.join(', ') || 'no repositories yet'}. `, h('a', { href: c.github.install, target: '_blank', rel: 'noopener' }, 'Add a repository')))
@@ -560,6 +541,12 @@ async function start(e) {
 }
 
 async function init() {
+  hooks.refresh = refreshRun;
+  hooks.render = render;
+  menu($('switcher'), $('switcher-menu'));
+  menu($('run-more'), $('run-menu'));
+  $('who').textContent = LOCAL ? 'SC Onboard · this computer' : 'SC Onboard · Experience Workspace';
+  $('home').addEventListener('click', (e) => { e.preventDefault(); showStart(); });
   $('new').addEventListener('click', showStart);
   $('settings-open').addEventListener('click', () => openSettings().catch((e) => window.alert(e.message)));
   $('settings').addEventListener('submit', saveSettingsForm);
@@ -579,13 +566,13 @@ async function init() {
 
   state.token = await ewToken();
   if (!LOCAL && !state.token) {
-    $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, 'Open SC Onboard from Experience Workspace (da.live/app/aemxsc/sc-onboard/onboard/index) so it can work as you.'));
+    $('start').before(h('p', { class: 'alert' }, 'Open SC Onboard from Experience Workspace (da.live/app/aemxsc/sc-onboard/onboard/index) so it can work as you.'));
   }
   try {
     const health = await api('/api/health');
     if (!health.claude) $('start').review.parentElement.append(h('span', { class: 'hint' }, ' (Claude Code isn\'t installed here, so this is skipped)'));
   } catch {
-    $('start-view').querySelector('.start').prepend(h('p', { class: 'alert' }, LOCAL ? "SC Onboard's runner isn't running on this computer. Start it with: node runner/cli.mjs serve" : "SC Onboard's runner can't be reached right now."));
+    $('start').before(h('p', { class: 'alert' }, LOCAL ? "SC Onboard's runner isn't running on this computer. Start it with: node runner/cli.mjs serve" : "SC Onboard's runner can't be reached right now."));
   }
   state.settings = await api('/api/settings').catch(() => null);
   if (state.settings?.defaults.site) $('start').site.value = state.settings.defaults.site;

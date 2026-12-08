@@ -7,138 +7,189 @@
   <!-- Spectrum 2 tokens and Adobe Clean, as Experience Workspace (da.live) and SC Studio use them -->
   <link rel="stylesheet" href="https://da.live/nx2/styles/styles.css">
   <link rel="stylesheet" href="onboard.css">
+  <link rel="stylesheet" href="views.css">
   <script src="onboard.js" type="module"></script>
 </head>
 <body>
-  <main class="onboard">
-    <!-- runs, newest first, and "New onboarding" -->
-    <aside class="card rail" aria-label="Runs">
-      <div class="toolbar">
-        <h1 class="title">SC Onboard</h1>
-        <button type="button" class="icon" id="refresh" title="Refresh" aria-label="Refresh runs"><i class="i i-refresh" aria-hidden="true"></i></button>
-      </div>
-      <div class="rail-body">
-        <button type="button" class="primary wide" id="new">New onboarding</button>
-        <button type="button" class="ghost wide" id="settings-open">Settings</button>
+  <!-- the top bar, as Experience Modernization Agent's: product, run switcher, Pages | Report -->
+  <header class="topbar">
+    <a class="brand" href="#" id="home"><img src="icons/adobe.svg" alt="" width="18" height="16">Adobe Experience Manager</a>
+    <div class="switcher">
+      <button type="button" class="switch-pill" id="switcher" aria-haspopup="true" aria-expanded="false" aria-controls="switcher-menu">
+        <i class="i i-globe" aria-hidden="true"></i><span id="switcher-label">New onboarding</span><i class="i i-chevrondown" aria-hidden="true"></i>
+      </button>
+      <div class="menu" id="switcher-menu" hidden>
+        <button type="button" class="menu-item new" id="new">New onboarding</button>
+        <p class="menu-label">Runs</p>
         <ul class="runs" id="runs"></ul>
       </div>
-    </aside>
+    </div>
+    <nav class="tabs" id="run-tabs" role="tablist" aria-label="Run" hidden>
+      <button type="button" class="panel-tab" role="tab" data-tab="candidates" aria-selected="true"><i class="i i-page" aria-hidden="true"></i>Pages</button>
+      <button type="button" class="panel-tab" role="tab" data-tab="report" aria-selected="false"><i class="i i-report" aria-hidden="true"></i>Report</button>
+    </nav>
+    <span class="spacer"></span>
+    <span class="who" id="who">SC Onboard</span>
+    <button type="button" class="icon round" id="refresh" title="Refresh" aria-label="Refresh"><i class="i i-refresh" aria-hidden="true"></i></button>
+    <button type="button" class="icon round" id="settings-open" title="Settings" aria-label="Settings"><i class="i i-settings" aria-hidden="true"></i></button>
+  </header>
 
-    <section class="card main" aria-live="polite">
-      <!-- start a run -->
-      <div class="view" id="start-view">
-        <div class="toolbar"><h2 class="title">Bring an app into Experience Workspace</h2></div>
-        <form class="start" id="start">
-          <p class="lede">Point SC Onboard at any running app: Next.js, React, Astro, anything with a URL. It reads the pages, proposes the content models, records and bindings, and Claude reviews them. You decide what is created in Experience Workspace. The app stays where it is.</p>
-          <label class="field">App URL
-            <input name="url" type="url" required placeholder="https://www.example.com/" autocomplete="off">
-          </label>
-          <div class="row">
-            <label class="field"><span>Experience Workspace site <span class="hint">optional: onboard-&lt;brand&gt;, made for you</span></span>
-              <input name="site" placeholder="aemxsc/onboard-…" pattern="[a-z0-9][a-z0-9\-]*/[a-z0-9][a-z0-9\-]*" autocomplete="off">
-            </label>
-            <label class="field"><span>Records folder <span class="hint">optional</span></span>
-              <input name="root" placeholder="from the app's name" pattern="/?[a-z0-9][a-z0-9\-]*" autocomplete="off">
-            </label>
-            <label class="field narrow">Pages
-              <input name="pages" type="number" min="1" max="40" value="12">
-            </label>
-          </div>
-          <label class="check"><input type="checkbox" name="newSite" checked> Create the site if it doesn't exist (Helix 6, on the shared SC Onboard code)</label>
-          <div class="row">
-            <label class="field"><span>App repository <span class="hint">optional: GitHub owner/repo, for a PR that makes the app read its content from Experience Workspace</span></span>
-              <input name="repo" placeholder="acme/storefront" autocomplete="off">
-            </label>
-            <label class="field narrow"><span>App folder <span class="hint">in the repo</span></span>
-              <input name="appDir" placeholder="." autocomplete="off">
-            </label>
-          </div>
-          <label class="check"><input type="checkbox" name="review" checked> Claude reviews the proposal: names, kinds and what to skip (about 3¢ a run)</label>
-          <div class="actions">
-            <button type="submit" class="primary">Start</button>
-            <span class="status" id="start-status" role="status"></span>
-          </div>
-        </form>
-      </div>
-
-      <!-- settings, as Experience Modernization Agent's: the project and the agent's permissions -->
-      <div class="view" id="settings-view" hidden>
-        <div class="toolbar"><h2 class="title">Settings</h2></div>
-        <form class="start" id="settings">
-          <section class="panel">
-            <h3 class="panel-title">Project</h3>
-            <ul class="connections" id="connections"></ul>
+  <main class="sheet" aria-live="polite">
+    <!-- start a run -->
+    <div class="view start-view" id="start-view">
+      <h1 class="headline">Bring your app into Experience Workspace</h1>
+      <p class="sub">We read your app's pages, propose the content models and records, and Claude reviews them.<br>You decide what is created. Your app stays where it is.</p>
+      <form class="start" id="start">
+        <div class="pill-field">
+          <input name="url" type="url" required placeholder="https://www.example.com/" autocomplete="off" aria-label="App URL">
+          <button type="submit" class="primary">Onboard it</button>
+        </div>
+        <span class="status" id="start-status" role="status"></span>
+        <details class="options">
+          <summary>Options</summary>
+          <div class="options-body">
             <div class="row">
-              <label class="field">Default Experience Workspace site <input name="site" placeholder="org/site" autocomplete="off"></label>
-              <label class="field">Code repository for new sites <input name="codeRepo" placeholder="owner/repo" autocomplete="off"></label>
+              <label class="field"><span>Experience Workspace site <span class="hint">optional: onboard-&lt;brand&gt;, made for you</span></span>
+                <input name="site" placeholder="aemxsc/onboard-…" pattern="[a-z0-9][a-z0-9\-]*/[a-z0-9][a-z0-9\-]*" autocomplete="off">
+              </label>
+              <label class="field"><span>Records folder <span class="hint">optional</span></span>
+                <input name="root" placeholder="from the app's name" pattern="/?[a-z0-9][a-z0-9\-]*" autocomplete="off">
+              </label>
+              <label class="field narrow">Pages
+                <input name="pages" type="number" min="1" max="40" value="12">
+              </label>
             </div>
-            <label class="check"><input type="checkbox" name="helix6"> New sites start on Helix 6 (Source Bus: native versions, where native JSON storage lands)</label>
-            <label class="field"><span>AEM author for AEM Assets <span class="hint">else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
-          </section>
-          <section class="panel">
-            <h3 class="panel-title">Agent permissions</h3>
-            <label class="check"><input type="checkbox" name="write"> <strong>Allow SC Onboard to write to Experience Workspace and AEM with my sign-in</strong></label>
-            <p class="note">Apply writes models, records and images, previews and publishes them, and can create new sites, as you. Nothing is written until you press Write; this switch is what allows it at all.</p>
-            <label class="field"><span>Custom IMS token <span class="hint">optional: else your sign-in on this computer</span></span><input name="imsToken" type="password" autocomplete="off"></label>
-            <label class="field"><span>AEM token <span class="hint">for AEM Assets: e.g. the author's Developer Console local development token</span></span><input name="aemToken" type="password" autocomplete="off"></label>
-            <label class="check"><input type="checkbox" name="git"> <strong>Allow Claude Code to use my git credentials</strong></label>
-            <div class="warning" role="note">
-              <strong>You are granting elevated access.</strong>
-              Claude Code can clone and push to any repository your credentials reach (this computer's <code>gh</code> sign-in), and what it does can be hard to predict. Review every diff before Open PR. A fine-grained token scoped to the app's repository is strongly recommended.
+            <label class="check"><input type="checkbox" name="newSite" checked> Create the site if it doesn't exist (Helix 6, on the shared SC Onboard code)</label>
+            <div class="row">
+              <label class="field"><span>App repository <span class="hint">optional: GitHub owner/repo, for a PR that makes the app read its content from Experience Workspace</span></span>
+                <input name="repo" placeholder="acme/storefront" autocomplete="off">
+              </label>
+              <label class="field narrow"><span>App folder <span class="hint">in the repo</span></span>
+                <input name="appDir" placeholder="." autocomplete="off">
+              </label>
             </div>
-            <label class="field"><span>Custom git token <span class="hint">optional, recommended: a fine-grained token for the app's repository</span></span><input name="gitToken" type="password" autocomplete="off"></label>
-            <p class="note">Tokens are held in the runner's memory only, never saved, and are gone when it restarts.</p>
-          </section>
-          <div class="actions">
-            <button type="submit" class="primary">Save</button>
-            <span class="status" id="settings-status" role="status"></span>
+            <label class="check"><input type="checkbox" name="review" checked> Claude reviews the proposal: names, kinds and what to skip (about 3¢ a run)</label>
           </div>
-        </form>
+        </details>
+      </form>
+      <!-- the app, then the same pages in Experience Workspace -->
+      <div class="illustration" aria-hidden="true">
+        <div class="mock">
+          <span class="mock-tab">My app</span>
+          <div class="mock-page">
+            <span class="mock-bar dark"></span>
+            <span class="mock-hero warm"><span class="mock-sun"></span></span>
+            <span class="mock-line dark short"></span>
+            <span class="mock-line"></span>
+            <span class="mock-line shorter"></span>
+            <span class="mock-cards"><span></span><span></span><span></span></span>
+          </div>
+        </div>
+        <span class="mock-dots"><span></span><span></span><span></span></span>
+        <div class="mock">
+          <span class="mock-tab"><img src="icons/adobe.svg" alt="" width="9" height="8">Experience Workspace</span>
+          <div class="mock-page">
+            <span class="mock-bar"></span>
+            <span class="mock-hero"><span class="mock-sun"></span></span>
+            <span class="mock-line short"></span>
+            <span class="mock-line"></span>
+            <span class="mock-line shorter"></span>
+            <span class="mock-cards grey"><span></span><span></span><span></span></span>
+          </div>
+        </div>
       </div>
+    </div>
 
-      <!-- one run -->
-      <div class="view" id="run-view" hidden>
-        <div class="toolbar">
-          <h2 class="title" id="run-title"></h2>
-          <span class="badge" id="run-badge"></span>
-          <div class="panel-tabs" role="tablist" aria-label="Run">
-            <button type="button" class="panel-tab" role="tab" data-tab="candidates" aria-selected="true">Candidates</button>
-            <button type="button" class="panel-tab" role="tab" data-tab="report" aria-selected="false">Report</button>
+    <!-- settings, as Experience Modernization Agent's: the project and the agent's permissions -->
+    <div class="view settings-view" id="settings-view" hidden>
+      <h1 class="headline left">Settings</h1>
+      <form class="settings-form" id="settings">
+        <section class="panel">
+          <h2 class="panel-title">Project</h2>
+          <ul class="connections" id="connections"></ul>
+          <div class="row">
+            <label class="field">Default Experience Workspace site <input name="site" placeholder="org/site" autocomplete="off"></label>
+            <label class="field">Code repository for new sites <input name="codeRepo" placeholder="owner/repo" autocomplete="off"></label>
           </div>
-          <span class="spacer"></span>
-          <button type="button" class="ghost" id="prepare">Prepare code changes</button>
-          <a class="ghost" id="open-studio" target="_blank" rel="noopener"><i class="i i-openin" aria-hidden="true"></i>Open in SC Studio</a>
-          <button type="button" class="primary" id="apply-open"><i class="i i-send" aria-hidden="true"></i>Apply</button>
+          <label class="check"><input type="checkbox" name="helix6"> New sites start on Helix 6 (Source Bus: native versions, where native JSON storage lands)</label>
+          <label class="field"><span>AEM author for AEM Assets <span class="hint">else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
+        </section>
+        <section class="panel">
+          <h2 class="panel-title">Agent permissions</h2>
+          <label class="check"><input type="checkbox" name="write"> <strong>Allow SC Onboard to write to Experience Workspace and AEM with my sign-in</strong></label>
+          <p class="note">Apply writes models, records and images, previews and publishes them, and can create new sites, as you. Nothing is written until you press Write; this switch is what allows it at all.</p>
+          <label class="field"><span>Custom IMS token <span class="hint">optional: else your sign-in on this computer</span></span><input name="imsToken" type="password" autocomplete="off"></label>
+          <label class="field"><span>AEM token <span class="hint">for AEM Assets: e.g. the author's Developer Console local development token</span></span><input name="aemToken" type="password" autocomplete="off"></label>
+          <label class="check"><input type="checkbox" name="git"> <strong>Allow Claude Code to use my git credentials</strong></label>
+          <div class="warning" role="note">
+            <strong>You are granting elevated access.</strong>
+            Claude Code can clone and push to any repository your credentials reach (this computer's <code>gh</code> sign-in), and what it does can be hard to predict. Review every diff before Open PR. A fine-grained token scoped to the app's repository is strongly recommended.
+          </div>
+          <label class="field"><span>Custom git token <span class="hint">optional, recommended: a fine-grained token for the app's repository</span></span><input name="gitToken" type="password" autocomplete="off"></label>
+          <p class="note">Tokens are held in the runner's memory only, never saved, and are gone when it restarts.</p>
+        </section>
+        <div class="actions">
+          <button type="submit" class="primary">Save</button>
+          <span class="status" id="settings-status" role="status"></span>
         </div>
-        <div class="run-body">
-          <ol class="steps" id="steps" hidden></ol>
-          <p class="alert" id="run-error" role="alert" hidden></p>
-          <div class="tab" id="tab-candidates"></div>
-          <div class="tab" id="tab-report" hidden></div>
+      </form>
+    </div>
+
+    <!-- one run -->
+    <div class="view run-view" id="run-view" hidden>
+      <div class="run-head">
+        <div class="thumb" id="run-thumb" aria-hidden="true"></div>
+        <div class="run-heading">
+          <h1 class="run-title" id="run-title"></h1>
+          <p class="run-sub"><span class="badge" id="run-badge"></span><a id="run-link" target="_blank" rel="noopener"></a></p>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" class="quiet" id="prepare">Prepare code changes</button>
+        <a class="ghost" id="open-studio" target="_blank" rel="noopener" hidden><i class="i i-openin" aria-hidden="true"></i>Open in SC Studio</a>
+        <button type="button" class="primary" id="apply-open">Apply</button>
+        <div class="more">
+          <button type="button" class="icon round" id="run-more" aria-label="More" aria-haspopup="true" aria-expanded="false" aria-controls="run-menu"><i class="i i-more" aria-hidden="true"></i></button>
+          <div class="menu right" id="run-menu" hidden></div>
         </div>
       </div>
-    </section>
+      <div class="progress" id="run-progress" role="progressbar" aria-label="Run progress" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+      <p class="run-summary" id="run-summary"></p>
+      <p class="alert" id="run-error" role="alert" hidden></p>
+      <div class="tab" id="tab-candidates"></div>
+      <div class="tab" id="tab-report" hidden></div>
+    </div>
   </main>
 
   <!-- apply: what will be written, then write -->
   <dialog class="dialog" id="apply">
     <form method="dialog" class="dialog-body">
-      <h2 class="title">Apply to Experience Workspace</h2>
+      <h2 class="dialog-title">Apply to Experience Workspace</h2>
       <p class="note" id="apply-where"></p>
-      <fieldset class="field">
-        <legend>Images</legend>
-        <label class="check"><input type="radio" name="assets" value="ew" checked> Copy into Experience Workspace (each record's media folder)</label>
-        <label class="check"><input type="radio" name="assets" value="keep"> Keep the app's image URLs</label>
-        <label class="check"><input type="radio" name="assets" value="aem"> AEM Assets <span class="hint">published, needs AEM_TOKEN on the runner</span></label>
-        <label class="field"><span>AEM author <span class="hint">optional: else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
-      </fieldset>
-      <label class="check"><input type="checkbox" name="publish" checked> Preview and publish the records</label>
-      <label class="check"><input type="checkbox" name="buildIndex"> Build the site's query index (once per new site)</label>
+      <ol class="numbered">
+        <li>
+          <fieldset class="field">
+            <legend>Images</legend>
+            <label class="check"><input type="radio" name="assets" value="ew" checked> Copy into Experience Workspace (each record's media folder)</label>
+            <label class="check"><input type="radio" name="assets" value="keep"> Keep the app's image URLs</label>
+            <label class="check"><input type="radio" name="assets" value="aem"> AEM Assets <span class="hint">published, needs AEM_TOKEN on the runner</span></label>
+            <label class="field"><span>AEM author <span class="hint">optional: else the site's aem.repositoryId</span></span><input name="aemRepo" placeholder="author-pXXXX-eYYYY.adobeaemcloud.com" autocomplete="off"></label>
+          </fieldset>
+        </li>
+        <li>
+          <p class="step-title">Publish</p>
+          <label class="check"><input type="checkbox" name="publish" checked> Preview and publish the records</label>
+        </li>
+        <li>
+          <p class="step-title">Query index</p>
+          <label class="check"><input type="checkbox" name="buildIndex"> Build the site's query index (once per new site)</label>
+        </li>
+      </ol>
       <div class="plan" id="apply-plan"></div>
-      <div class="actions">
-        <button type="button" class="ghost" id="apply-check">Check what will be written</button>
+      <div class="dialog-foot">
+        <button type="button" class="link" id="apply-check">Check what will be written</button>
+        <span class="spacer"></span>
+        <button type="submit" class="quiet" value="cancel">Close</button>
         <button type="button" class="primary" id="apply-write" disabled>Write</button>
-        <button type="submit" class="ghost" value="cancel">Close</button>
       </div>
     </form>
   </dialog>
