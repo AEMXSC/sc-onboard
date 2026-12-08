@@ -186,6 +186,17 @@ test('records that miss the budget are left out and counted in the header', asyn
   assert.equal(res.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 1 bindings; 0 records (live); 1 records late');
 });
 
+test('preview (the author\'s view in SC Studio) waits longer for records than the live page', async () => {
+  const w = world({ recordDelay: { '/r/hero': 400 } });
+  const live = await w.go('/', { headers: { Cookie: 'sid=1' } });
+  assert.match(live.headers.get('X-SC-Frontdoor'), /0 records \(live\); 1 records late/, 'live keeps its 300 ms budget');
+  const preview = await w.go('/?tier=preview', { headers: { Cookie: 'sid=1' } });
+  assert.match(await preview.text(), /Start shipping/, 'the previewed value, not the app\'s text');
+  assert.equal(preview.headers.get('X-SC-Frontdoor'), 'aemxsc/onboard-x; app; 1 bindings; 1 records (preview)');
+  w.env.RECORDS_PREVIEW_BUDGET_MS = '50';
+  assert.match((await w.go('/?tier=preview', { headers: { Cookie: 'sid=1' } })).headers.get('X-SC-Frontdoor'), /1 records late/, 'its own budget can be set');
+});
+
 /** Counts record fetches: started, open at once (the most), finished. */
 function countRecords() {
   const n = { started: 0, open: 0, most: 0, done: 0 };

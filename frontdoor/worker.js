@@ -13,7 +13,7 @@
  *   - keeps links on the front door's domain
  *   - fails open: on any error the app's page is served as it came (X-SC-Frontdoor-Error says why,
  *     and the error is posted to the runner at RUNNER_URL); records that miss the time budget
- *     (RECORDS_BUDGET_MS, 300 ms), or are past MAX_RECORDS (100) on a page, are left out, so the page
+ *     (RECORDS_BUDGET_MS, 300 ms; ?tier=preview: RECORDS_PREVIEW_BUDGET_MS, 3 s), or are past MAX_RECORDS (100) on a page, are left out, so the page
  *     shows the app's own text
  *   - caches the app's HTML for 60 s for anonymous page GETs (no Cookie, no Authorization, not
  *     ?tier=preview, not htmx/PJAX/Inertia/XHR), unless the app's Cache-Control says private,
@@ -26,6 +26,9 @@
  */
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
 const RECORDS_MS = 300;
+// preview is the author's view in SC Studio: never cached, so its records always come from EW, and
+// showing the edited value matters more than a few hundred milliseconds (RECORDS_PREVIEW_BUDGET_MS)
+const PREVIEW_MS = 3000;
 const RECORDS_AT_ONCE = 6;
 const MAX_RECORDS = 100; // per page view: Workers limit subrequests and open connections
 const HTML_CACHE_S = 60;
@@ -429,7 +432,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers }) {
   const route = url.pathname.replace(/\/+$/, '') || '/';
   const bindings = config.routes?.[route] ?? [];
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
-  const budget = Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
+  const budget = tier === 'preview' ? Number(env.RECORDS_PREVIEW_BUDGET_MS) || PREVIEW_MS : Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
   const { data, late, capped } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget, ctx, url.origin);
   const marks = [];
   rewriter = rewriter.on('head', {
