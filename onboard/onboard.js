@@ -122,9 +122,7 @@ function renderHead(run) {
   $('open-studio').href = `${STUDIO}?app=${encodeURIComponent(run.frontdoor ?? run.url)}`;
   $('open-studio').hidden = !(run.frontdoor || run.status === 'applied'); // SC Studio needs the onboarded app
   $('apply-open').disabled = !['proposed', 'applied'].includes(run.status);
-  $('prepare').disabled = !run.repo || run.preparing || !['proposed', 'applied'].includes(run.status);
-  $('prepare').textContent = run.preparing ? 'Preparing…' : 'Prepare code changes';
-  $('prepare').title = run.repo ? `Clone ${run.repo}, change the app, build and verify it` : 'This run has no app repository';
+  renderPrepare(run);
   $('run-error').hidden = !run.error;
   $('run-error').textContent = run.error ? `This run stopped: ${run.error}` : '';
   renderProgress(run);
@@ -135,11 +133,24 @@ function renderHead(run) {
     h('button', { type: 'button', class: 'menu-item', onclick: showStart }, 'New onboarding'));
 }
 
+/** Prepare code changes: hidden where it can't apply (a stopped run), else disabled with the reason beside it. */
+function renderPrepare(run) {
+  const ready = ['proposed', 'applied'].includes(run.status);
+  const why = !ready && !busy(run) ? null
+    : !run.repo ? "Needs the app's repository (Options)"
+      : !ready ? 'Code changes open when the run is done' : '';
+  $('prepare').hidden = why === null;
+  $('prepare').disabled = why !== '' || Boolean(run.preparing);
+  $('prepare').textContent = run.preparing ? 'Preparing…' : 'Prepare code changes';
+  $('prepare').title = run.repo ? `Clone ${run.repo}, change the app, build and verify it` : 'This run has no app repository';
+  $('prepare-note').textContent = why ?? '';
+}
+
 function renderProgress(run) {
   const at = Math.max(0, STEPS.findIndex(([k]) => k === run.step));
   const pct = busy(run) ? Math.round(((at + 0.5) / STEPS.length) * 100) : 100;
   const bar = $('run-progress');
-  bar.className = `progress ${busy(run) ? 'running' : run.status}`;
+  bar.className = `progress ${busy(run) ? 'running' : run.frontdoor ? 'applied' : run.status}`; // green only once applied
   bar.setAttribute('aria-valuenow', String(pct));
   bar.setAttribute('aria-valuetext', busy(run) ? `${STEPS[at][1]}: step ${at + 1} of ${STEPS.length}` : STATUS[run.status] ?? run.status);
   bar.firstElementChild.style.width = `${pct}%`;
@@ -384,7 +395,7 @@ function activity(run) {
   return h('aside', { class: 'activity', 'aria-label': 'Activity' },
     h('h2', { class: 'activity-title' }, 'Activity'),
     busy(run) && nowPill(run),
-    h('ol', { class: 'activity-list' }, items.map((x) => h('li', {}, h('time', {}, time(x.at)), h('span', {}, x.text)))));
+    h('ol', { class: 'activity-list' }, items.map((x) => h('li', { class: time(x.at) ? null : 'untimed' }, h('time', {}, time(x.at)), h('span', {}, x.text)))));
 }
 
 /** While running: what it does, the step and for how long. */
