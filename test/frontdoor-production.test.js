@@ -567,3 +567,53 @@ test('frontdoor-errors: 413 before reading, without a Content-Length or over 4 K
     assert.equal(req.bodyUsed, false, 'the body was not read');
   }
 });
+
+test('whereIs: the front door page that shows a record, preferring the page that binds most of it', async () => {
+  const { whereIs } = await import('../frontdoor/worker.js');
+  const b = (path, field) => ({ path, field });
+  const configs = [
+    ['onboard-other.aemxsc.com', { site: 'aemxsc/onboard-other', routes: { '/': [b('/x/hero/default', 'title')] } }],
+    ['onboard-sanity-demo.aemxsc.com', { site: 'aemxsc/onboard-sanity', routes: {
+      '/': [b('/sanity/recent-posts-sections/default', 'title')],
+      '/blog': [b('/sanity/recent-posts-sections/default', 'title'), b('/sanity/recent-posts-sections/default', 'intro')],
+    } }],
+  ];
+  assert.deepEqual(whereIs(configs, 'aemxsc/onboard-sanity', '/sanity/recent-posts-sections/default'), { host: 'onboard-sanity-demo.aemxsc.com', route: '/blog' });
+  assert.equal(whereIs(configs, 'aemxsc/onboard-sanity', '/sanity/nowhere/default'), null);
+  assert.equal(whereIs(configs, 'aemxsc/onboard-x', '/x/hero/default'), null, 'another site\'s record is not this site\'s');
+});
+
+test('where route: a record\'s page on the front door, for Canvas\'s layout view (any origin may ask)', async () => {
+  const config = { origin: APP, site: 'aemxsc/onboard-x', routes: { '/pricing': [{ selector: 'h1', path: '/r/plan/basic', field: 'title' }] } };
+  const env = { KV: {
+    get: async (k, type) => (k === `frontdoor:${HOST}` ? (type === 'json' ? config : JSON.stringify(config)) : null),
+    list: async ({ prefix }) => ({ keys: prefix === 'frontdoor:' ? [{ name: `frontdoor:${HOST}` }, { name: 'frontdoor-errors:x' }] : [], list_complete: true }),
+  } };
+  const ask = (q) => worker.fetch(new Request(`https://sc-onboard-frontdoor.compass-xsc.workers.dev/.sc-frontdoor/where?${q}`), env, {});
+  const res = await ask('site=aemxsc/onboard-x&path=/r/plan/basic');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.deepEqual(await res.json(), { url: `https://${HOST}/pricing?tier=preview#sc-record=%2Fr%2Fplan%2Fbasic`, route: '/pricing' });
+  assert.equal((await ask('site=aemxsc/onboard-x&path=/r/none')).status, 404);
+  assert.equal((await ask('path=/r/plan/basic')).status, 400);
+});
+
+test('MARK: #sc-record=<path> outlines that record and scrolls to it', async () => {
+  const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
+  const timers = [];
+  const target = { style: {}, scrolled: null, scrollIntoView(o) { this.scrolled = o; } };
+  const g = {
+    document: {
+      getElementById: () => ({ textContent: '[]', dataset: { site: 'a/b', route: '/' } }),
+      querySelector: (s) => (s === '[data-content-path="/r/plan/basic"]' ? target : null),
+      createElement: () => ({ remove() {} }), head: { append() {} }, body: { querySelectorAll: () => [], append() {} }, documentElement: {}, querySelectorAll: () => [],
+    },
+    location: { pathname: '/', hash: '#sc-record=%2Fr%2Fplan%2Fbasic' },
+    navigator: {}, addEventListener() {}, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; }, clearTimeout() {},
+    MutationObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s) => s },
+  };
+  new Function(...Object.keys(g), src)(...Object.values(g));
+  timers.filter(([, ms]) => ms < 15000).forEach(([fn]) => fn());
+  assert.match(target.style.outline ?? '', /solid/);
+  assert.equal(target.scrolled?.block, 'center');
+});

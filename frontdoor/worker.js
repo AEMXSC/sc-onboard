@@ -43,6 +43,43 @@ async function configFor(host, env) {
     ?? (env.DEFAULT_HOST ? await env.KV.get(`frontdoor:${env.DEFAULT_HOST}`, 'json') : null);
 }
 
+/**
+ * Which front door page shows a record: [host, config] pairs in, { host, route } out (the route
+ * that binds most of the record's fields), or null. For Experience Workspace's layout view.
+ */
+export function whereIs(configs, site, path) {
+  let best = null;
+  for (const [host, c] of configs) {
+    if (c?.site !== site) continue;
+    for (const [route, bindings] of Object.entries(c.routes ?? {})) {
+      const n = bindings.filter((b) => b.path === path).length;
+      if (n && (!best || n > best.n)) best = { host, route, n };
+    }
+  }
+  return best && { host: best.host, route: best.route };
+}
+
+/** GET /.sc-frontdoor/where?site=<org/site>&path=<record path>: { url, route } on the front door. */
+async function where(url, env) {
+  const answer = (body, status = 200) => Response.json(body, { status, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=60' } });
+  const site = url.searchParams.get('site');
+  const path = url.searchParams.get('path');
+  if (!site || !path) return answer({ error: 'Give site and path' }, 400);
+  const configs = [];
+  let cursor;
+  do {
+    const page = await env.KV.list({ prefix: 'frontdoor:', cursor });
+    for (const k of page.keys) {
+      const host = k.name.slice('frontdoor:'.length);
+      if (/^[a-z0-9.-]+$/.test(host)) configs.push([host, await env.KV.get(k.name, 'json')]);
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  const hit = whereIs(configs, site, path);
+  if (!hit) return answer({ error: 'No front door page shows this record' }, 404);
+  return answer({ url: `https://${hit.host}${hit.route}?tier=preview#sc-record=${encodeURIComponent(path)}`, route: hit.route });
+}
+
 /** Does this path belong to Edge Delivery? A configured page, or EDS code a configured page asked for. */
 export function isEds(path, referer, eds) {
   const routes = eds?.routes ?? [];
@@ -198,6 +235,7 @@ export function reorderedEntries(bindings, valueOf) {
 
 const MARK_PATH = '/.sc-frontdoor/mark.js';
 const COVERAGE_PATH = '/.sc-frontdoor/coverage';
+const WHERE_PATH = '/.sc-frontdoor/where';
 const COVERAGE_MAX = 20 * 1024;
 const COVERAGE_TTL = 7 * 24 * 60 * 60;
 const COVERAGE_EVERY_MS = 60_000;
@@ -319,6 +357,8 @@ const paths=new Set([...document.querySelectorAll('[data-content-path]')].map((e
 const p=[],f=[],seen=new Set();v.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
 navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:v.length,p,f}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
+const showRecord=()=>{try{const m=/^#sc-record=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[1]))+'"]');if(!el)return;el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.scrollIntoView({block:'center'});}catch(e){}};
+setTimeout(showRecord,1200);setTimeout(showRecord,4000);
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
 const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
@@ -513,6 +553,15 @@ export default {
     const url = new URL(request.url);
     // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
     if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    // which page shows a record (Experience Workspace's layout view shows it there); never touches a page
+    if (url.pathname === WHERE_PATH) {
+      try {
+        return await where(url, env);
+      } catch (e) {
+        console.error(`front door: where failed: ${e.message}`);
+        return Response.json({ error: 'Lookup failed' }, { status: 500, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+    }
     // the browser's coverage beacon: its own route, never proxied or cached; its failure never touches a page
     if (url.pathname === COVERAGE_PATH) {
       try {
