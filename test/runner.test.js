@@ -115,3 +115,25 @@ test('front door: a reordered list is a move, not an edit', async () => {
   const edited = { 'lines/0/label': 'Brand new words', 'lines/1/label': 'built to grow with you' };
   assert.equal(reorderedEntries(bindings, (x) => edited[x.field]).size, 0);
 });
+
+test('org config: records open in SC Studio, add only, a covering row is enough', async () => {
+  const { addRecordsEditor, addRecordsEditorRow } = await import('../core/site-config.js');
+  const org = { ':type': 'multi-sheet', ':names': ['data', 'permissions'], data: { data: [{ key: 'editor.path', value: '/aemxsc/citizens/sc=/app/aemxsc/sc-studio/studio#' }] }, permissions: { data: [{ path: '/ + **', groups: 'a@adobe.com', actions: 'write' }] } };
+  const { cfg, changes } = addRecordsEditor(org, '/aemxsc/onboard-sanity/sanity');
+  assert.deepEqual(changes, ['org data: records in /aemxsc/onboard-sanity/sanity open in SC Studio']);
+  assert.ok(cfg.data.data.some((r) => r.value === '/aemxsc/onboard-sanity/sanity=/app/aemxsc/sc-studio/studio#'));
+  assert.equal(cfg.data.data.length, 2, 'the existing row is kept');
+  assert.deepEqual(cfg.permissions, org.permissions, 'other sheets are kept');
+  assert.equal(addRecordsEditor(cfg, '/aemxsc/onboard-sanity/sanity').changes.length, 0, 'idempotent');
+  assert.equal(addRecordsEditor(org, '/aemxsc/citizens/sc/products').changes.length, 0, 'a row for a parent folder already covers it');
+  assert.equal(addRecordsEditor(org, '/aemxsc/citizens/scx').changes.length, 1, 'a name that only starts the same is not covered');
+  const posts = [];
+  const fetchFn = async (url, init = {}) => {
+    if (init.method === 'POST') { posts.push([url, JSON.parse(init.body.get('config'))]); return new Response('', { status: 201 }); }
+    return Response.json(org);
+  };
+  const r = await addRecordsEditorRow({ org: 'aemxsc', site: 'onboard-mux2', root: '/mux' }, fetchFn);
+  assert.equal(posts[0][0], 'https://admin.da.live/config/aemxsc/');
+  assert.ok(posts[0][1].data.data.some((x) => x.value === '/aemxsc/onboard-mux2/mux=/app/aemxsc/sc-studio/studio#'));
+  assert.deepEqual(r.backup, org);
+});

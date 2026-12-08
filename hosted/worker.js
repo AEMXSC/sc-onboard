@@ -46,7 +46,7 @@ import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { danglingReferences, validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
 import { createSite } from '../core/site.js';
-import { addFrontdoorChannel } from '../core/site-config.js';
+import { addFrontdoorChannel, addRecordsEditorRow } from '../core/site-config.js';
 
 const ORIGINS = /^(https:\/\/([a-z0-9-]+\.)*(da\.live|aem\.live|aem\.page)|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
@@ -364,7 +364,7 @@ async function apply(request, env, name, token) {
   const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
   const dangling = danglingReferences(proposal);
   if (dangling.length) log.push(`note: ${dangling.length} references to set-aside records (${dangling.slice(0, 3).map((d) => d.to).join(', ')}${dangling.length > 3 ? '…' : ''}): Write stops unless those records are already in Experience Workspace. Keep their models, or set aside the records that reference them.`);
-  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: "On Write, the front door is also added to the site's channels, so SC Studio can edit it." });
+  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: `On Write, the front door is also added to the site's channels, and the org's config gets a row so records in /${proposal.site.org}/${proposal.site.site}${proposal.site.root} open in SC Studio instead of the document editor (add only, backed up first).` });
   // one write at a time per run: a second press while one runs is refused
   const runKey = `runs/${name}/run.json`;
   const before = await readJson(env.RUNS, runKey);
@@ -432,6 +432,14 @@ async function apply(request, env, name, token) {
       log.push(...ch.changes);
     } catch (e) {
       log.push(`The front door couldn't be listed as a channel: ${e.message}`);
+    }
+    // the records open in SC Studio, not in Canvas (an org editor.path row; add only, backed up first)
+    try {
+      const ed = await addRecordsEditorRow({ org: proposal.site.org, site: proposal.site.site, root: proposal.site.root }, authed(token));
+      if (ed.changes.length) await env.RUNS.put(`runs/${name}/org-config-backup-${Date.now()}.json`, JSON.stringify(ed.backup));
+      log.push(...ed.changes);
+    } catch (e) {
+      log.push(`The records couldn't be set to open in SC Studio: ${e.message}`);
     }
   }
   const run = await readJson(env.RUNS, runKey);
