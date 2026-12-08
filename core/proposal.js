@@ -8,7 +8,8 @@
  *   app:   { url, name },                       name: the run's slug (lowercase, dashes)
  *   site:  { org, site, root },                 root: the records folder, e.g. "/ridgeline"
  *   sources: [{ kind: "dom"|"contentful"|"contentstack"|"sanity"|"json-api", label }],
- *   models: [{ name, title, kind: "collection"|"singleton", folder, schema, fieldSources: { field: source } }],
+ *   models: [{ name, title, kind: "collection"|"singleton", folder, schema, fieldSources: { field: source }, structure? }],
+ *                                               structure: the component's tag tree and parts (page crawl), to find it on other pages
  *   records: [{ path, model, title, data }],    path: site-relative, no extension, under root/folder
  *   bindings: [{ route, selector, path, field, aue, sample }],
  *                                               field: a pointer into data ("title", "items/0/question");

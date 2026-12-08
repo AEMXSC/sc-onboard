@@ -25,6 +25,8 @@ import { propertyFor } from './stardust-names.js';
 const CMS_ENDPOINT = /contentful|ctfassets|contentstack|sanity\.io|graphql|execute\.json|\/api\/cms|da\.live|aem\.(page|live)|adobeaemcloud/i;
 const HEADING = /^h[1-4]$/;
 const SPLIT_AT = 8;
+/** Why site chrome is set aside (core/consolidate.js says the same for chrome found by its text). */
+export const CHROME_REASON = 'Site header or footer: usually kept in code. Make it a singleton to manage it as content.';
 /** A binding's sample: the value as plain text (what the page shows), for review and readability. */
 const sampleOf = (v) => String(v).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
 
@@ -384,13 +386,13 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
     const legal = !chrome && routes.length > 0 && routes.every((r) => LEGAL.test(r));
     // every field changed between the two reads: nothing left to model
     const changed = !Object.keys(m.fields).length;
-    proposal.models.push({ name: m.name, title: m.title ?? m.name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), kind: m.kind, folder: plural(m.name), schema: m.schema, fieldSources: Object.fromEntries(Object.keys(m.fields).map((f) => [f, 'dom'])), ...(m.component ? { namedBy: 'stardust' } : {}) });
+    proposal.models.push({ name: m.name, title: m.title ?? m.name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()), kind: m.kind, folder: plural(m.name), schema: m.schema, fieldSources: Object.fromEntries(Object.keys(m.fields).map((f) => [f, 'dom'])), structure: structureOf(m), ...(m.component ? { namedBy: 'stardust' } : {}) });
     proposal.decisions.push({
       id: m.name,
       decision: chrome || legal || changed ? 'skip' : (m.kind === 'singleton' ? 'singleton' : 'model'),
       model: m.name,
       reason: changed ? 'Changes between two reads of the page: live or personalized content'
-        : chrome ? 'Site header or footer: usually kept in code. Make it a singleton to manage it as content.'
+        : chrome ? CHROME_REASON
         : legal ? `Only on legal pages (${routes.join(', ')}): usually kept as they are. Make it a model to manage them as content.`
         : m.name === 'page' ? 'One-off headings, one record per page.'
           : `${m.records.length} ${m.kind === 'singleton' ? 'instance' : 'records'} on ${[...new Set(m.records.flatMap((r) => r.copies.map((c) => c.route)))].join(', ')}`,
@@ -416,6 +418,20 @@ function buildProposal(proposal, records, refs, live, capture, stardust) {
 }
 
 const titleOf = (name) => name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+/** "div.grid > a.block:nth-of-type(2)" → "div>a": a part's place in its component, whatever its classes. */
+const tagPath = (rel) => String(rel ?? '').split(' > ').map((s) => s.trim().split(/[.:[#]/)[0]).filter(Boolean).join('>');
+
+/** A component's structure: its tag, and each part's tag path and what it holds ("div>a:text"). The same component on another page, styled differently, has the same. */
+function structureOf(m) {
+  const parts = new Set();
+  for (const r of m.records) {
+    if (r.signature && r.type !== 'page') parts.add(`@${r.signature.split('.')[0]}`);
+    for (const el of r.elements ?? []) parts.add(`${tagPath(r.isItem ? el.item.rel : el.rel)}:${el.kind}`);
+    for (const l of r.lists ?? []) for (const i of l.items) for (const el of i.elements) parts.add(`list>${tagPath(el.item.rel)}:${el.kind}`);
+  }
+  return [...parts].sort();
+}
 
 /** Giant records made smaller: each list of more than SPLIT_AT items with two or more fields each is split out. */
 function splitLists(p, itemNames) {

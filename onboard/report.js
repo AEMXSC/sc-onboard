@@ -2,6 +2,7 @@
  * The Report tab, as Experience Modernization Agent's: Overview | Models | Coverage | Technical details.
  * Everything a run reports is here: the review, Apply's log, the front door, drift, the code changes and the log.
  */
+import { approved } from '../core/proposal.js';
 import { $, LOCAL, ago, api, busy, h, hooks, host, icon, secs, state } from './ui.js';
 
 const SUBTABS = [['overview', 'Overview'], ['models', 'Models'], ['coverage', 'Coverage'], ['details', 'Technical details']];
@@ -34,17 +35,19 @@ function overview(run, p) {
       p && h('p', {}, `We propose ${kept} models, with ${p.records.length} records and ${p.bindings.length} bindings.`),
       ai && h('p', {}, `${ai.overall.pct}% of the content is readable by AI crawlers: it is in the HTML before any script runs.`),
       h('p', {}, `The AI review cost ${usd(run.cost?.aiUsd)}`, run.timings?.total ? `, and the run took ${secs(run.timings.total)}${t ? ` (${t})` : ''}.` : '.')),
-    section("What's done", ...done(run)),
+    section("What's done", ...done(run, p)),
     !busy(run) && section('Before you go live', ...next(run)),
     run.status === 'applied' && section('Drift', driftPanel(run)),
   ];
 }
 
-function done(run) {
+function done(run, p) {
   const c = run.consolidation;
+  // after the AI review's merges, when there is a proposal; else as consolidation left it
+  const types = p ? approved(p).models.length : c?.after.types;
   const items = [
     c && item('Content model',
-      h('p', {}, `${c.after.types} content types for ${c.pages} pages (marketing sites usually have 10–20), with ${c.after.records} records. The page crawl found ${c.before.types} types and ${c.before.records} records; one type now serves every section of the same kind.`),
+      h('p', {}, `${types} content types for ${c.pages} pages (marketing sites usually have 10–20). The page crawl found ${c.before.types} types and ${c.before.records} records; consolidation left ${c.after.types} types and ${c.after.records} records, and the AI review merges sections of the same kind (listed under AI review).`),
       c.changes.length > 0 && h('ul', { class: 'changes' }, c.changes.map((x) => h('li', {}, x)))),
     run.review && item('AI review',
       h('p', { class: 'note' }, `${run.review.applied.length} changes passed the checks and were used; ${run.review.ignored.length} didn't and were set aside. Every change is listed here, and nothing is written until you apply.`),

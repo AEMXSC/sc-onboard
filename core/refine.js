@@ -1,16 +1,21 @@
 /*
  * The judgment step's two pure halves: summarize a proposal for the model to review, and
- * apply its answer (a patch) safely. The model only proposes names, titles, a few kind changes
- * and decisions; the patch is checked here, and anything unsafe is ignored and reported.
+ * apply its answer (a patch) safely. The model only proposes names, titles, a few kind changes,
+ * decisions and merges of models that hold the same kind of content; the patch is checked here,
+ * and anything unsafe is ignored and reported.
  */
 import { plural } from '../importers/infer.js';
-import { NAME, slugify, validateProposal } from './proposal.js';
+import { jaccard, mergeModels, role, titleOf } from './merge-models.js';
+import { NAME, danglingReferences, slugify, validateProposal } from './proposal.js';
 import { kindOf, propertyFor } from './schema-map.js';
 
 const FIELD = /^[a-z][A-Za-z0-9]*$/;
 const SAFE_KINDS = ['text', 'long-text', 'rich-text', 'url', 'enum', 'number', 'date'];
 
-/** What the reviewer sees: models, fields with kinds and sample values, decisions. Small on purpose. `only`: these models' names. */
+/**
+ * What the reviewer sees: models, fields with kinds and sample values, decisions. Small on purpose. `only`:
+ * these models' names; the others are listed by name and fields, so a group can merge across pages.
+ */
 export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
   return {
     app: p.app.url,
@@ -34,6 +39,7 @@ export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
         })),
       };
     }),
+    ...(only ? { others: p.models.filter((m) => !only.includes(m.name)).map((m) => `${m.name}: ${Object.keys(m.schema.properties).join(', ')}`) } : {}),
     skipped: p.decisions.filter((d) => !d.model).map((d) => d.reason),
   };
 }
@@ -50,12 +56,21 @@ Return a patch matching the JSON schema. For each model worth changing:
   repeated everywhere, live data such as stock, hours or prices from a store system, navigation),
   "singleton" for one-off sections, "model" for collections
 - give a one-sentence reason an author understands
+Then merge (in "merges") models that are the same kind of content on different pages: the heroes of
+several pages, their calls to action, their testimonials, their intros. Name the merged model with "into"
+(hero, cta, testimonial) and, where the automatic mapping would get it wrong, say which field goes where
+("fieldMap"); fields are otherwise matched by name, then by role. Keep different kinds of content apart even
+when they look alike (a plan card is not a header link; a demo's output is not a testimonial). Keep
+entities as collections of their own (blog posts, customers and their logos, testimonials, case studies,
+plans). Don't rename a model you merge: name the result. Aim for a model a content team would recognize:
+typically 10 to 20 types for a marketing site.
 Leave out models and fields that are fine. Never invent fields or values. Keep the names of
 models marked namedBy "stardust": a person confirmed them.
 Images, when there are any, show the candidates as the page renders them: each is a crop of the page's
 screenshot captioned with its model's name, or a whole page's screenshot with each model's box
 (x, y, width × height in pixels) in its caption. Use them to see what each model is; the samples are
-the values. A request may hold only some of the proposal's models: review those.`;
+the values. A request may hold only some of the proposal's models: review those ("others" lists the rest
+by name and fields, so you can merge with them).`;
 
 /** The JSON Schema the reviewer must answer with. */
 export const PATCH_SCHEMA = {
@@ -83,6 +98,32 @@ export const PATCH_SCHEMA = {
                 rename: { type: 'string', description: 'camelCase (headline, ctaLabel)' },
                 title: { type: 'string' },
                 kind: { enum: SAFE_KINDS },
+              },
+            },
+          },
+        },
+      },
+    },
+    merges: {
+      type: 'array',
+      description: 'models holding the same kind of content, each set as one model',
+      items: {
+        type: 'object',
+        required: ['merge', 'into'],
+        properties: {
+          merge: { type: 'array', items: { type: 'string' }, description: 'the models, as named now' },
+          into: { type: 'string', description: 'the merged model\'s name: lowercase, dashes, singular (hero, testimonial)' },
+          title: { type: 'string', description: 'a human title (Hero)' },
+          reason: { type: 'string', description: 'one sentence an author understands' },
+          fieldMap: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['model', 'field', 'to'],
+              properties: {
+                model: { type: 'string' },
+                field: { type: 'string' },
+                to: { type: 'string', description: 'the merged model\'s field (camelCase) that holds it' },
               },
             },
           },
@@ -142,6 +183,18 @@ export function applyPatch(original, patch) {
   let p = structuredClone(original);
   const applied = []; const ignored = [];
 
+  // merges first: they name models as the proposal has them
+  for (const mg of patch?.merges ?? []) {
+    const label = `merge ${(mg.merge ?? []).join(', ')}`;
+    try {
+      const r = mergeFromReview(p, mg);
+      p = r.proposal;
+      applied.push(`${label} → ${r.name} (${r.records} record${r.records === 1 ? '' : 's'})`);
+    } catch (e) {
+      ignored.push(`${label}: ${e.message}`);
+    }
+  }
+
   for (const mp of patch?.models ?? []) {
     const m = p.models.find((x) => x.name === mp.name);
     if (!m) { ignored.push(`model ${mp.name}: not in the proposal`); continue; }
@@ -193,6 +246,41 @@ export function applyPatch(original, patch) {
   const errors = validateProposal(p);
   if (errors.length) return { proposal: original, applied: [], ignored: [...ignored, ...errors.map((e) => `rejected, the result was invalid: ${e}`)] };
   return { proposal: p, applied, ignored };
+}
+
+/**
+ * One of the review's merges, checked: two models or more, none a split list's items or named in Stardust,
+ * a free name, fields with something in common, a field map that keeps each field's kind, and no reference
+ * left pointing at nothing. Returns { proposal, name, records } (a new proposal) or throws why not.
+ */
+function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
+  const names = [...new Set(merge ?? [])];
+  if (names.length < 2) throw new Error('needs two models or more');
+  const members = names.map((n) => p.models.find((m) => m.name === n) ?? (() => { throw new Error(`no model ${n}`); })());
+  for (const m of members) {
+    const follows = p.decisions.find((d) => d.model === m.name)?.follows;
+    if (follows) throw new Error(`${m.name} is a split list's items: it goes with ${follows}`);
+    if (m.namedBy === 'stardust') throw new Error(`${m.name} was named in Stardust: kept as it is`);
+  }
+  if (!NAME.test(into ?? '') || p.models.some((m) => !names.includes(m.name) && (m.name === into || m.folder === plural(into)))) throw new Error(`can't be named "${into}"`);
+  const roles = (m) => new Set(Object.entries(m.schema.properties).map(([f, x]) => role(f, x)));
+  for (const m of members) {
+    const others = new Set(members.filter((x) => x !== m).flatMap((x) => [...roles(x)]));
+    if (!jaccard(roles(m), others)) throw new Error(`${m.name} and the others have nothing in common`);
+  }
+  const map = {};
+  for (const { model, field, to } of fieldMap) {
+    const prop = members.find((m) => m.name === model)?.schema.properties[field];
+    if (!prop || !FIELD.test(to ?? '')) throw new Error(`can't map ${model}.${field} to "${to}"`);
+    const clash = members.filter((m) => m.name !== model).map((m) => m.schema.properties[to]).find((x) => x && kindOf(x) !== kindOf(prop)
+      && ![kindOf(x), kindOf(prop)].every((k) => ['text', 'long-text', 'rich-text'].includes(k)));
+    if (clash) throw new Error(`${field} (${kindOf(prop)}) can't go into ${to} (${kindOf(clash)})`);
+    (map[model] ??= {})[field] = to;
+  }
+  const next = structuredClone(p);
+  const r = mergeModels(next, names, into, title ?? titleOf(into), reason ?? `${names.length} models with the same kind of content: one type, a record each.`, { fieldMap: map });
+  if (danglingReferences(next).length > danglingReferences(p).length) throw new Error('it would leave references to records that don\'t exist');
+  return { proposal: next, name: r.name, records: r.records };
 }
 
 /** A model renamed everywhere: its folder, record paths, bindings, decisions and references to it. */
