@@ -5,7 +5,7 @@
  * user's own Claude Code sign-in: no API key, no tools, no project context, structured output.
  */
 import { spawn } from 'node:child_process';
-import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, reviewable, stillUnnamed, summarize } from '../core/refine.js';
+import { MERGE_SCHEMA, MERGE_SYSTEM, NAME_SCHEMA, NAME_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, reviewable, stillUnnamed, summarize, unnamed } from '../core/refine.js';
 
 /** One `claude -p` request with structured output. Returns { patch, costUsd }. */
 export async function askClaude({ system, schema, input }, { model = 'sonnet', timeoutMs = 300000 } = {}) {
@@ -49,6 +49,17 @@ export async function refine(proposal, { model = 'sonnet', timeoutMs = 300000, l
       p = mr.proposal; applied.push(...mr.applied); ignored.push(...mr.ignored);
     } catch (e) {
       ignored.push(`The merge pass didn't run: ${e.message}`);
+    }
+  }
+  // what the merge pass left named from the markup (a refused merge's members): one small request, names only
+  if (unnamed(p).length) {
+    try {
+      const n = await ask({ system: NAME_SYSTEM, schema: NAME_SCHEMA, input: `Name these models:\n${JSON.stringify(catalog(p, { only: unnamed(p) }))}` });
+      costUsd += n.costUsd ?? 0;
+      const nr = applyMergePass(p, { renames: n.patch.renames });
+      p = nr.proposal; applied.push(...nr.applied); ignored.push(...nr.ignored);
+    } catch (e) {
+      ignored.push(`The naming request didn't run: ${e.message}`);
     }
   }
   ignored.push(...stillUnnamed(p));
