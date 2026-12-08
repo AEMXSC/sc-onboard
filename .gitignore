@@ -7,3 +7,4 @@ runs/
 config-backup-*/
 frontdoor/config.json
 .wrangler/
+hosted/runs
