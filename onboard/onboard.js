@@ -55,6 +55,7 @@ function showView(id) {
   for (const v of ['start-view', 'run-view', 'settings-view']) $(v).hidden = v !== id;
   $('run-tabs').hidden = id !== 'run-view';
   if (id !== 'run-view') $('switcher-label').textContent = id === 'settings-view' ? 'Settings' : 'New onboarding';
+  $('settings-open').setAttribute('aria-pressed', String(id === 'settings-view'));
 }
 
 function showStart() {
@@ -507,12 +508,23 @@ function renderSettings() {
 }
 
 async function openSettings() {
+  // where Close goes back to: the run that was open, else the start page
+  state.back = state.current;
   state.current = null;
   clearInterval(state.poll);
   showView('settings-view');
   state.settings = await api('/api/settings');
   renderSettings();
 }
+
+function closeSettings() {
+  const back = state.back;
+  state.back = null;
+  if (back) openRun(back);
+  else showStart();
+}
+
+const settingsOpen = () => !$('settings-view').hidden;
 
 async function saveSettingsForm(e) {
   e.preventDefault();
@@ -562,7 +574,9 @@ async function init() {
   $('who').textContent = LOCAL ? 'SC Onboard · this computer' : 'SC Onboard · Experience Workspace';
   $('home').addEventListener('click', (e) => { e.preventDefault(); showStart(); });
   $('new').addEventListener('click', showStart);
-  $('settings-open').addEventListener('click', () => openSettings().catch((e) => window.alert(e.message)));
+  $('settings-open').addEventListener('click', () => (settingsOpen() ? closeSettings() : openSettings().catch((e) => window.alert(e.message))));
+  $('settings-close').addEventListener('click', closeSettings);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && settingsOpen() && !document.querySelector('dialog[open]')) closeSettings(); });
   $('settings').addEventListener('submit', saveSettingsForm);
   $('refresh').addEventListener('click', () => (state.current ? refreshRun() : loadRuns()));
   $('start').addEventListener('submit', start);
