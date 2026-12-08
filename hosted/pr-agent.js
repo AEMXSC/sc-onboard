@@ -81,7 +81,7 @@ const costOf = (u) => ((u.input_tokens ?? 0) * USD.input + (u.output_tokens ?? 0
 
 /** The loop. Returns { summary, turns, usd, built } (built: the last build passed). */
 export async function changeApp({ box, app, brief, apiKey, model = CODE_MODEL, log = () => {}, fetchFn = fetch }) {
-  if (!apiKey) throw new Error('No Claude API key on the runner');
+  if (!apiKey) throw new Error('No coding agent key on the runner');
   const messages = [{ role: 'user', content: brief }];
   let usd = 0;
   let built = false;
@@ -96,7 +96,7 @@ export async function changeApp({ box, app, brief, apiKey, model = CODE_MODEL, l
       body: JSON.stringify({ model, max_tokens: 16000, system: SYSTEM, tools: TOOLS, messages: [...messages.slice(0, -1), { ...last, content: blocks }] }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Claude API: ${body.error?.message ?? `HTTP ${res.status}`}`);
+    if (!res.ok) throw new Error(`Coding agent service: ${body.error?.message ?? `HTTP ${res.status}`}`);
     usd += costOf(body.usage ?? {});
     messages.push({ role: 'assistant', content: body.content });
     const calls = body.content.filter((c) => c.type === 'tool_use');
@@ -112,5 +112,5 @@ export async function changeApp({ box, app, brief, apiKey, model = CODE_MODEL, l
     }
     messages.push({ role: 'user', content: results });
   }
-  throw new Error(`Claude didn't finish in ${MAX_TURNS} turns`);
+  throw new Error(`The coding agent didn't finish in ${MAX_TURNS} turns`);
 }

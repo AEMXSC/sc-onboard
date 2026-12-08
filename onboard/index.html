@@ -38,7 +38,7 @@
     <!-- start a run -->
     <div class="view start-view" id="start-view">
       <h1 class="headline">Bring your app into Experience Workspace</h1>
-      <p class="sub">We read your app's pages, propose the content models and records, and Claude reviews them.<br>You decide what is created. Your app stays where it is.</p>
+      <p class="sub">We read your app's pages and propose the content models and records. An AI review checks every one,<br>and nothing is created until you approve it. Your app stays where it is.</p>
       <form class="start" id="start">
         <div class="pill-field">
           <input name="url" type="url" required placeholder="https://www.example.com/" autocomplete="off" aria-label="App URL">
@@ -68,7 +68,7 @@
                 <input name="appDir" placeholder="." autocomplete="off">
               </label>
             </div>
-            <label class="check"><input type="checkbox" name="review" checked> Claude reviews the proposal: names, kinds and what to skip (about 3¢ a run)</label>
+            <label class="check"><input type="checkbox" name="review" checked> AI review of the proposal: names, kinds and what to skip, each change checked before it's used (about 3¢ a run)</label>
           </div>
         </details>
       </form>
@@ -123,10 +123,10 @@
           <p class="note">Apply writes models, records and images, previews and publishes them, and can create new sites, as you. Nothing is written until you press Write; this switch is what allows it at all.</p>
           <label class="field"><span>Custom IMS token <span class="hint">optional: else your sign-in on this computer</span></span><input name="imsToken" type="password" autocomplete="off"></label>
           <label class="field"><span>AEM token <span class="hint">for AEM Assets: e.g. the author's Developer Console local development token</span></span><input name="aemToken" type="password" autocomplete="off"></label>
-          <label class="check"><input type="checkbox" name="git"> <strong>Allow Claude Code to use my git credentials</strong></label>
+          <label class="check"><input type="checkbox" name="git"> <strong>Allow the coding agent to use my git credentials</strong></label>
           <div class="warning" role="note">
             <strong>You are granting elevated access.</strong>
-            Claude Code can clone and push to any repository your credentials reach (this computer's <code>gh</code> sign-in), and what it does can be hard to predict. Review every diff before Open PR. A fine-grained token scoped to the app's repository is strongly recommended.
+            The coding agent can clone and push to any repository your credentials reach (this computer's <code>gh</code> sign-in), and what it does can be hard to predict. Review every diff before Open PR. A fine-grained token scoped to the app's repository is strongly recommended.
           </div>
           <label class="field"><span>Custom git token <span class="hint">optional, recommended: a fine-grained token for the app's repository</span></span><input name="gitToken" type="password" autocomplete="off"></label>
           <p class="note">Tokens are held in the runner's memory only, never saved, and are gone when it restarts.</p>

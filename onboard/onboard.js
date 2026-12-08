@@ -10,9 +10,9 @@ import { kindOf } from '../core/schema-map.js';
 import { renderReport } from './report.js';
 import { $, LOCAL, STATUS, STUDIO, ago, api, badge, busy, h, hooks, host, icon, shotUrl, state } from './ui.js';
 
-const STEPS = [['crawl', 'Read the pages'], ['import', 'Propose models'], ['review', "Claude's review"]];
+const STEPS = [['crawl', 'Read the pages'], ['import', 'Propose models'], ['review', 'AI review']];
 const DECISIONS = [['model', 'Model'], ['singleton', 'Singleton'], ['skip', 'Skip']];
-const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Claude is reviewing the proposal' };
+const DOING = { crawl: 'Reading the pages', import: 'Proposing models and records', review: 'Reviewing the proposal' };
 const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 // inside Experience Workspace's app shell, which already shows Adobe's logo and the product's name
@@ -500,7 +500,7 @@ function renderSettings() {
       ? row(c.github.connected, h('span', {}, `GitHub: the ${c.github.app} App, on ${c.github.repos.join(', ') || 'no repositories yet'}. `, h('a', { href: c.github.install, target: '_blank', rel: 'noopener' }, 'Add a repository')))
       : row(c.github.connected, c.github.connected ? `GitHub: connected as ${c.github.login ?? 'you'} (this computer's gh sign-in)${c.github.customToken ? ', custom token set' : ''}` : c.github.note ?? 'GitHub: not connected. On this computer, run: gh auth login'),
     row(Boolean(c.ew.local?.saved || c.ew.customToken || state.token), state.token ? 'Experience Workspace: your session here' : c.ew.local?.saved ? `Experience Workspace: signed in on this computer${c.ew.local.expires ? ` until ${new Date(c.ew.local.expires).toLocaleString()}` : ''}` : 'Experience Workspace: not signed in. Run: npx github:adobe-rnd/da-auth-helper token'),
-    row(c.claude.available, c.claude.available ? `Claude Code: ${c.claude.version}` : 'Claude Code: not installed (the review and the code changes need it)'),
+    row(c.claude.available, c.claude.available ? 'AI agent: ready' : 'AI agent: not set up on this computer (the review and the code changes need it; see the README)'),
     row(c.aem.token, c.aem.token ? 'AEM token: set (for AEM Assets)' : 'AEM token: not set (only needed for AEM Assets)'),
   );
   f.site.value = st.defaults.site; f.codeRepo.value = st.defaults.codeRepo; f.helix6.checked = st.defaults.helix6; f.aemRepo.value = st.defaults.aemRepo;
@@ -598,7 +598,7 @@ async function init() {
   }
   try {
     const health = await api('/api/health');
-    if (!health.claude) $('start').review.parentElement.append(h('span', { class: 'hint' }, ' (Claude Code isn\'t installed here, so this is skipped)'));
+    if (!health.claude) $('start').review.parentElement.append(h('span', { class: 'hint' }, ' (the AI agent isn\'t set up here, so this is skipped)'));
   } catch {
     $('start').before(h('p', { class: 'alert' }, LOCAL ? "SC Onboard's runner isn't running on this computer. Start it with: node runner/cli.mjs serve" : "SC Onboard's runner can't be reached right now."));
   }

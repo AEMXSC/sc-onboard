@@ -65,7 +65,7 @@ export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet
   await cp(join(ROOT, 'templates', 'sc.ts'), join(app, lib, 'sc.ts'));
   log(`cloned to ${work}, branch ${branch}, added ${lib}/sc.ts`);
 
-  log(`Claude Code (${model}) is changing the app…`);
+  log('the coding agent is changing the app…');
   const ai = await run('claude', [
     '-p', '--model', model, '--permission-mode', 'acceptEdits', '--output-format', 'json',
     '--allowedTools', 'Read,Edit,Write,Glob,Grep,Bash(npm run build:*),Bash(npm run lint:*),Bash(npx tsc:*)',
@@ -73,8 +73,8 @@ export async function prepareChanges(name, { repo, appDir = '.', model = 'sonnet
   ], { cwd: app, input: brief(proposal, { libPath: `${lib}/sc.ts`.replace(/\\/g, '/') }), timeoutMs: 1800000 });
   let aiResult = {};
   try { aiResult = JSON.parse(ai.out.slice(ai.out.indexOf('{'))); } catch { /* reported below */ }
-  if (aiResult.is_error || ai.code !== 0) throw new Error(`Claude Code couldn't finish the changes: ${String(aiResult.result ?? ai.out).slice(0, 600)}`);
-  log(`Claude Code done ($${(aiResult.total_cost_usd ?? 0).toFixed(3)}, ${aiResult.num_turns ?? '?'} turns)`);
+  if (aiResult.is_error || ai.code !== 0) throw new Error(`The coding agent couldn't finish the changes: ${String(aiResult.result ?? ai.out).slice(0, 600)}`);
+  log(`coding agent done ($${(aiResult.total_cost_usd ?? 0).toFixed(3)}, ${aiResult.num_turns ?? '?'} turns)`);
 
   log('building the changed app…');
   await npm(['install', '--no-audit', '--no-fund'], { cwd: app }, 'npm install');

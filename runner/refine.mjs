@@ -15,20 +15,20 @@ export async function refine(proposal, { model = 'sonnet', timeoutMs = 300000, l
     '--disable-slash-commands', '--no-session-persistence', '--system-prompt', SYSTEM,
     '--output-format', 'json', '--json-schema', JSON.stringify(PATCH_SCHEMA),
   ];
-  log(`asking Claude (${model}) to review ${proposal.models.length} models…`);
+  log(`AI review of ${proposal.models.length} models…`);
   const out = await new Promise((resolve, reject) => {
     const child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); // no shell: it would split the prompt and drop empty arguments
     let stdout = ''; let stderr = '';
-    const timer = setTimeout(() => { child.kill(); reject(new Error('Claude took too long to review the proposal')); }, timeoutMs);
+    const timer = setTimeout(() => { child.kill(); reject(new Error('The AI review took too long')); }, timeoutMs);
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`Couldn't run claude: ${e.message}. Is Claude Code installed?`)); });
+    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`Couldn't start the AI agent: ${e.message}. Is it set up on this computer (see the README)?`)); });
     child.on('close', () => { clearTimeout(timer); resolve({ stdout, stderr }); });
     child.stdin.end(`Review this proposal:\n${input}`);
   });
   let result;
-  try { result = JSON.parse(out.stdout); } catch { throw new Error(`Claude's answer wasn't JSON: ${(out.stderr || out.stdout).slice(0, 300)}`); }
-  if (result.is_error) throw new Error(`Claude: ${String(result.result).slice(0, 300)}`);
-  if (!result.structured_output) throw new Error('Claude returned no structured review');
+  try { result = JSON.parse(out.stdout); } catch { throw new Error(`The AI review's answer wasn't JSON: ${(out.stderr || out.stdout).slice(0, 300)}`); }
+  if (result.is_error) throw new Error(`AI review: ${String(result.result).slice(0, 300)}`);
+  if (!result.structured_output) throw new Error('The AI review returned no changes');
   return { ...applyPatch(proposal, result.structured_output), costUsd: result.total_cost_usd };
 }

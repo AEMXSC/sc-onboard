@@ -104,10 +104,10 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
           const r = await review(proposal, { log: note });
           run.cost.aiUsd += r.costUsd ?? 0;
           run.review = { applied: r.applied, ignored: r.ignored };
-          await note(`Claude's review: ${r.applied.length} changes, ${r.ignored.length} set aside ($${(r.costUsd ?? 0).toFixed(4)})`);
+          await note(`AI review: ${r.applied.length} changes passed the checks, ${r.ignored.length} set aside ($${(r.costUsd ?? 0).toFixed(4)})`);
           return r.proposal;
         } catch (e) {
-          await note(`Claude's review was skipped: ${e.message}`);
+          await note(`AI review was skipped: ${e.message}`);
           return proposal;
         }
       });

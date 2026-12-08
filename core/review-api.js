@@ -15,9 +15,9 @@ const GROUP = 12; // models per request, and images per request
 const AT_ONCE = 4;
 
 export async function reviewWithApi(proposal, { apiKey, model = REVIEW_MODEL, fetchFn = fetch, log = () => {}, images = null } = {}) {
-  if (!apiKey) throw new Error('No Claude API key on the runner');
+  if (!apiKey) throw new Error('No AI review key on the runner');
   const groups = groupCandidates(proposal, GROUP);
-  log(`asking Claude (${model}) to review ${proposal.models.length} models${groups.length > 1 ? ` in ${groups.length} groups` : ''}…`);
+  log(`AI review of ${proposal.models.length} models${groups.length > 1 ? ` in ${groups.length} groups` : ''}…`);
   const answers = [];
   let next = 0;
   const worker = async () => {
@@ -63,12 +63,12 @@ Answer only by calling the patch tool, once.`,
   // a picture Claude won't take (too large, unreadable) shouldn't cost the review
   if (res.status === 400 && pictures.some((x) => x.data)) {
     const why = (await res.json().catch(() => ({}))).error?.message ?? 'HTTP 400';
-    log(`Claude refused the pictures (${why}); reviewing from text only`);
+    log(`The AI review couldn't use the screenshots (${why}); reviewing from text only`);
     res = await call(text);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Claude API: ${body.error?.message ?? `HTTP ${res.status}`}`);
+  if (!res.ok) throw new Error(`AI review service: ${body.error?.message ?? `HTTP ${res.status}`}`);
   const patch = body.content?.find((c) => c.type === 'tool_use')?.input;
-  if (!patch) throw Object.assign(new Error('Claude returned no review'), { usage: body.usage });
+  if (!patch) throw Object.assign(new Error('The AI review returned no changes'), { usage: body.usage });
   return { patch, usage: body.usage ?? {} };
 }
