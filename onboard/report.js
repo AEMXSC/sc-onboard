@@ -33,7 +33,7 @@ function overview(run, p) {
       run.counts && h('p', { class: 'lead' }, `We read ${run.counts.pages} pages of ${host(run.url)} and found ${run.counts.elements} elements.`),
       p && h('p', {}, `We propose ${kept} models, with ${p.records.length} records and ${p.bindings.length} bindings.`),
       ai && h('p', {}, `${ai.overall.pct}% of the content is readable by AI crawlers: it is in the HTML before any script runs.`),
-      h('p', {}, `Claude's review cost ${usd(run.cost?.aiUsd)}`, run.timings?.total ? `, and the run took ${secs(run.timings.total)}${t ? ` (${t})` : ''}.` : '.')),
+      h('p', {}, `The AI review cost ${usd(run.cost?.aiUsd)}`, run.timings?.total ? `, and the run took ${secs(run.timings.total)}${t ? ` (${t})` : ''}.` : '.')),
     section("What's done", ...done(run)),
     !busy(run) && section('Before you go live', ...next(run)),
     run.status === 'applied' && section('Drift', driftPanel(run)),
@@ -42,7 +42,9 @@ function overview(run, p) {
 
 function done(run) {
   const items = [
-    run.review && item("Claude's review", h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`)))),
+    run.review && item('AI review',
+      h('p', { class: 'note' }, `${run.review.applied.length} changes passed the checks and were used; ${run.review.ignored.length} didn't and were set aside. Every change is listed here, and nothing is written until you apply.`),
+      h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`)))),
     run.applied && item('Applied',
       h('p', {}, `${new Date(run.applied.at).toLocaleString()}: ${run.applied.writes} writes${run.applied.failed.length ? `, failed: ${run.applied.failed.join(', ')}` : ', all done'}.`),
       run.applied.log?.length && h('details', {}, h('summary', {}, "Apply's log"), h('pre', { class: 'log' }, run.applied.log.join('\n')))),
@@ -65,7 +67,7 @@ function next(run) {
   return [
     run.status === 'proposed' && item('Review the pages', h('p', {}, 'Check each call in ', h('button', { type: 'button', class: 'link', onclick: () => goTo('candidates') }, 'Pages'), ': model, singleton or skip.')),
     run.status === 'proposed' && item('Apply', h('p', {}, 'Write the models, records and images to Experience Workspace with Apply.')),
-    run.repo && !run.pr && item('Prepare code changes', h('p', {}, `Claude Code changes ${run.repo} so the app reads its content from Experience Workspace, then builds and verifies it.`)),
+    run.repo && !run.pr && item('Prepare code changes', h('p', {}, `The coding agent changes ${run.repo} so the app reads its content from Experience Workspace, then builds and verifies it. You review the diff before any PR is opened.`)),
     run.pr && !run.pr.url && !run.preparing && item('Open the PR', h('p', {}, 'Review the changes above, then open the PR.')),
     (run.frontdoor || run.status === 'applied') && item('Edit in SC Studio', h('p', {}, 'Open the app in SC Studio to edit its content in place.')),
   ].filter(Boolean);
@@ -110,7 +112,7 @@ function coverage(run) {
         h('td', { class: 'note' }, (c.missing ?? []).slice(0, 3).join(', '))))))
       : h('p', { class: 'note' }, 'Not measured yet.')),
     section('What AI crawlers can read, page by page',
-      h('p', { class: 'intro' }, 'GPTBot, ClaudeBot and most SEO tools read the HTML as served and run no scripts. Content rendered in the browser is invisible to them. After onboarding, the app reads its records on the server, so the content is in the HTML.'),
+      h('p', { class: 'intro' }, 'AI crawlers such as GPTBot and PerplexityBot, and most SEO tools, read the HTML as served and run no scripts. Content rendered in the browser is invisible to them. After onboarding, the app reads its records on the server, so the content is in the HTML.'),
       ai ? h('table', { class: 'table' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Page'), h('th', { class: 'num' }, 'Readable'), h('th', {}, ''), h('th', {}, 'Missing, for example'))),
         h('tbody', {}, ai.routes.map((r) => h('tr', {},
@@ -138,7 +140,7 @@ function details(run) {
     ['Front door', link(run.frontdoor)],
     ['Repository', run.repo && `${run.repo}${run.appDir && run.appDir !== '.' ? ` (${run.appDir})` : ''}`],
     ['Runner', LOCAL ? 'This computer (sc-onboard serve)' : 'Hosted (Cloudflare)'],
-    ['Cost', `${usd(run.cost?.aiUsd)}, Claude's review${run.pr?.ai ? `; ${usd(run.pr.ai.usd)}, Claude Code` : ''}`],
+    ['Cost', `${usd(run.cost?.aiUsd)}, AI review${run.pr?.ai ? `; ${usd(run.pr.ai.usd)}, code changes` : ''}`],
   ].filter(([, v]) => v);
   return [
     h('dl', { class: 'details' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
@@ -195,15 +197,15 @@ function prPanel(run) {
   const pr = run.pr;
   if (pr.error) return h('p', { class: 'alert' }, `Preparing the changes stopped: ${pr.error}`);
   if (run.preparing) {
-    const steps = { download: 'Downloading the repository', install: 'Installing the app', change: 'Claude is changing the app', build: 'Building the app, before and after', verify: 'Comparing the pages, before and after' };
+    const steps = { download: 'Downloading the repository', install: 'Installing the app', change: 'The coding agent is changing the app', build: 'Building the app, before and after', verify: 'Comparing the pages, before and after' };
     return h('div', {},
-      h('p', { class: 'note' }, h('span', { class: 'spinner small', 'aria-hidden': 'true' }), ` ${steps[pr.step] ?? 'Cloning, changing the app with Claude Code, building and verifying'}…`),
+      h('p', { class: 'note' }, h('span', { class: 'spinner small', 'aria-hidden': 'true' }), ` ${steps[pr.step] ?? 'Cloning, changing the app, building and verifying'}…`),
       pr.log?.length && h('pre', { class: 'log' }, pr.log.join('\n')));
   }
   const v = run.verify;
   const before = run.readability?.before;
   return h('div', {},
-    h('p', {}, `Branch ${pr.branch} of ${pr.repo}${pr.appDir && pr.appDir !== '.' ? ` (${pr.appDir})` : ''}. Claude Code: ${(pr.ai?.usd ?? 0).toFixed(3)}, ${pr.ai?.turns ?? '?'} turns.`),
+    h('p', {}, `Branch ${pr.branch} of ${pr.repo}${pr.appDir && pr.appDir !== '.' ? ` (${pr.appDir})` : ''}. Coding agent: $${(pr.ai?.usd ?? 0).toFixed(3)}, ${pr.ai?.turns ?? '?'} turns.`),
     v && h('p', {}, `Parity ${v.parity}%: every text shown before is still shown. ${v.recordsMarked} of ${v.recordsExpected} records marked for SC Studio. AI readability after: ${v.readabilityAfter.overall.pct}%${before ? `, was ${before.overall.pct}%` : ''}.`),
     pr.ai?.summary && h('p', {}, pr.ai.summary),
     h('pre', { class: 'log' }, pr.stat || '(no changes)'),

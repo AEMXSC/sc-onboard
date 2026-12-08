@@ -373,7 +373,7 @@ test('review over the API: answer through the patch tool, checked patch, cost fr
   assert.match(sent.body.system, /calling the patch tool/);
   assert.ok(r.applied.includes('model author → writer'));
   assert.equal(r.costUsd, (1000 * 3 + 100 * 15) / 1e6);
-  await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: '', fetchFn }), /No Claude API key/);
+  await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: '', fetchFn }), /No AI review key/);
   await assert.rejects(reviewWithApi(proposalFromKey(), { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'bad key' } }, { status: 401 }) }), /bad key/);
 });
 
@@ -424,7 +424,7 @@ test('review in parallel: a group that fails is reported; the others are kept an
   const r = await reviewWithApi(p, { apiKey: 'k', fetchFn });
   assert.deepEqual(r.applied, ['model main25 → logo']);
   assert.match(r.ignored.join('\n'), /Group 1 of 3 wasn't reviewed: .*rate limited/);
-  assert.match(r.ignored.join('\n'), /Group 2 of 3 wasn't reviewed: Claude returned no review/);
+  assert.match(r.ignored.join('\n'), /Group 2 of 3 wasn't reviewed: The AI review returned no changes/);
   assert.equal(r.costUsd, (1500 * 3 + 100 * 15) / 1e6, 'the failed group\'s tokens are paid for too');
   await assert.rejects(reviewWithApi(p, { apiKey: 'k', fetchFn: async () => Response.json({ error: { message: 'overloaded' } }, { status: 529 }) }), /overloaded/);
 });

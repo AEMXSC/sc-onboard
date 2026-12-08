@@ -116,7 +116,7 @@ export class PrWorkflow extends WorkflowEntrypoint {
         await box.start();
         const proposal = await readJson(env.RUNS, `runs/${name}/proposal.json`);
         const r = await changeApp({ box, app: appIn(`${W}/app`), brief: brief(proposal, { libPath: lib }), apiKey: env.ANTHROPIC_API_KEY, log: () => {} });
-        await note(`Claude changed the app in ${r.turns} turns ($${r.usd.toFixed(3)})${r.built ? '; its build passed' : ''}`, { step: 'build' });
+        await note(`The coding agent changed the app in ${r.turns} turns ($${r.usd.toFixed(3)})${r.built ? '; its build passed' : ''}`, { step: 'build' });
         return r;
       });
 
