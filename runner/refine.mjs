@@ -5,7 +5,7 @@
  * user's own Claude Code sign-in: no API key, no tools, no project context, structured output.
  */
 import { spawn } from 'node:child_process';
-import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyPatch, catalog, dedupeRenames, reviewable, summarize } from '../core/refine.js';
+import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, reviewable, stillUnnamed, summarize } from '../core/refine.js';
 
 /** One `claude -p` request with structured output. Returns { patch, costUsd }. */
 export async function askClaude({ system, schema, input }, { model = 'sonnet', timeoutMs = 300000 } = {}) {
@@ -45,11 +45,12 @@ export async function refine(proposal, { model = 'sonnet', timeoutMs = 300000, l
     try {
       const m = await ask({ system: MERGE_SYSTEM, schema: MERGE_SCHEMA, input: `Consolidate this catalog:\n${JSON.stringify(catalog(p))}` });
       costUsd += m.costUsd ?? 0;
-      const mr = applyPatch(p, dedupeRenames(m.patch, p.models.map((x) => x.name)));
+      const mr = applyMergePass(p, m.patch);
       p = mr.proposal; applied.push(...mr.applied); ignored.push(...mr.ignored);
     } catch (e) {
       ignored.push(`The merge pass didn't run: ${e.message}`);
     }
   }
+  ignored.push(...stillUnnamed(p));
   return { proposal: p, applied, ignored, costUsd: Math.round(costUsd * 1e6) / 1e6 };
 }

@@ -67,9 +67,17 @@ export function summarize(p, { samples = 3, chars = 80, only = null } = {}) {
   };
 }
 
+/** A name made from markup, not one a content team would use: "main13s", "5px29", "55", "page-j-jv-yyw-snap", "set-border-ctx-gray". */
+const MACHINE = /^(main|section|item|text|label|title|image|link|url|page|set|div|5px)?[-\d]*\w{0,3}\d*$/;
+const SHORT_WORDS = /^(cta|faq|job|tag|map|app|page)$/; // real names the pattern would catch ("page": the per-page headings)
+export const machineName = (name) => (MACHINE.test(name) && !SHORT_WORDS.test(name)) || /page-j-|set-border-|set-bg-|-copy\d/.test(name) || /^\d+$/.test(name);
+
+/** The kept models that still have a machine-made name. */
+export const unnamed = (p) => reviewable(p).filter(machineName);
+
 /**
  * The merge pass's view: every kept model in a line or two (decision, records, pages, fields with kinds, two
- * short samples), so one request sees the whole catalog. No images.
+ * short samples; `unnamed` when its name is machine-made), so one request sees the whole catalog. No images.
  */
 export function catalog(p, { chars = 50 } = {}) {
   const names = reviewable(p);
@@ -92,6 +100,7 @@ export function catalog(p, { chars = 50 } = {}) {
         pages: [...new Set(p.bindings.filter((b) => paths.has(b.path)).map((b) => b.route))].slice(0, 4),
         fields: Object.entries(m.schema.properties).map(([f, x]) => `${f}:${kindOf(x)}`).join(', '),
         samples,
+        ...(machineName(n) ? { unnamed: true } : {}),
       };
     }),
   };
@@ -198,17 +207,21 @@ names for models that need one) matching the JSON schema:
   categories, case studies, plans, products
 - keep different kinds of content apart even when they look alike (a plan card is not a header link; a demo's
   output is not a testimonial)
+- one-off sections that are the same kind share one type with a variant, a record each: feature explainers, steps,
+  options, pricing explainers; aim for 20 types or fewer for a site of about 12 pages
 - name a merged model singular, lowercase, with dashes (hero, cta, intro); give "fieldMap" only where matching fields
   by name, then by role, would put a value in the wrong field
+- give every kept model a name a content team would use: each model marked "unnamed" (its name came from the
+  markup) that you don't merge gets one in "renames" (pricing-explainer, live-step, framework-list)
 Use the names as given. Leave out what is fine. Never invent models or fields.`;
 
 /** The JSON Schema the merge pass answers with: merges, and renames. */
 export const MERGE_SCHEMA = {
   type: 'object',
-  required: ['merges'],
+  required: ['merges', 'renames'],
   properties: {
     merges: PATCH_SCHEMA.properties.merges,
-    models: {
+    renames: {
       type: 'array',
       items: {
         type: 'object',
@@ -222,6 +235,17 @@ export const MERGE_SCHEMA = {
     },
   },
 };
+
+/** The merge pass's answer ({ merges, renames }) applied as a patch. Returns { proposal, applied, ignored }. */
+export function applyMergePass(p, answer) {
+  return applyPatch(p, dedupeRenames({ merges: answer?.merges ?? [], models: answer?.renames ?? [] }, p.models.map((m) => m.name)));
+}
+
+/** What the end of a review reports about names: the kept models still named from markup, so they're seen. */
+export function stillUnnamed(p) {
+  const left = unnamed(p);
+  return left.length ? [`still unnamed: ${left.join(', ')}`] : [];
+}
 
 /** The kept models' names in groups of at most `size`, to review side by side: a page's models together where they fit. */
 export function groupCandidates(p, size = 12) {
@@ -320,8 +344,10 @@ export function applyPatch(original, patch) {
       else { applied.push(`${m.name}: ${d.decision} → ${mp.decision}`); d.decision = mp.decision; }
     }
     if (mp.reason && d) d.reason = mp.reason;
+    // renamed to the name a merge in this patch gives it: the merge does that
+    const merged = (patch?.merges ?? []).some((mg) => mg.into === mp.rename && (mg.merge ?? []).includes(mp.name));
     if (mp.rename && mp.rename !== m.name && m.namedBy === 'stardust') ignored.push(`${m.name}: named in Stardust, kept`);
-    else if (mp.rename && mp.rename !== m.name) {
+    else if (mp.rename && mp.rename !== m.name && !merged) {
       if (!NAME.test(mp.rename) || p.models.some((x) => x.name === mp.rename || (x.name !== m.name && x.folder === plural(mp.rename)))) { ignored.push(`${m.name}: can't rename to "${mp.rename}"`); continue; }
       p = renameModel(p, m.name, mp.rename);
       now.set(mp.name, mp.rename);
@@ -331,8 +357,12 @@ export function applyPatch(original, patch) {
 
   for (const mg of patch?.merges ?? []) {
     const label = `merge ${(mg.merge ?? []).join(', ')}`;
-    const merge = (mg.merge ?? []).map((n) => now.get(n) ?? n);
-    const fieldMap = (mg.fieldMap ?? []).map((x) => ({ ...x, model: now.get(x.model) ?? x.model, field: fieldNow.get(`${x.model}.${x.field}`) ?? x.field }));
+    const named = [...new Set(mg.merge ?? [])];
+    const unknown = named.filter((n) => !p.models.some((m) => m.name === (now.get(n) ?? n)));
+    if (unknown.length) ignored.push(`${label}: no model ${unknown.join(', ')}, left out`);
+    const merge = named.filter((n) => !unknown.includes(n)).map((n) => now.get(n) ?? n);
+    if (merge.length < 2) continue; // one model is no merge
+    const fieldMap = (mg.fieldMap ?? []).filter((x) => !unknown.includes(x.model)).map((x) => ({ ...x, model: now.get(x.model) ?? x.model, field: fieldNow.get(`${x.model}.${x.field}`) ?? x.field }));
     try {
       const r = mergeFromReview(p, { ...mg, merge, fieldMap });
       p = r.proposal;

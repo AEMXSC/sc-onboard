@@ -7,7 +7,7 @@
  * a caption without data is sent as text). A group that fails is reported in `ignored`; the others are kept.
  * Then one merge pass sees the whole catalog of kept models at once and merges those of the same kind.
  */
-import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyPatch, catalog, dedupeRenames, groupCandidates, reviewable, summarize } from './refine.js';
+import { MERGE_SCHEMA, MERGE_SYSTEM, PATCH_SCHEMA, REVIEW_SYSTEM, applyMergePass, applyPatch, catalog, dedupeRenames, groupCandidates, reviewable, stillUnnamed, summarize } from './refine.js';
 
 export const REVIEW_MODEL = 'claude-sonnet-5-5';
 // list prices per million tokens, for the run's cost line (estimated: check the current price list)
@@ -44,10 +44,11 @@ export async function reviewWithApi(proposal, { apiKey, model = REVIEW_MODEL, fe
     usage.input_tokens += m.usage.input_tokens ?? 0; usage.output_tokens += m.usage.output_tokens ?? 0;
     if (m.error) ignored.push(`The merge pass didn't run: ${m.error.message}`);
     else {
-      const r = applyPatch(p, dedupeRenames(m.patch, p.models.map((x) => x.name)));
+      const r = applyMergePass(p, m.patch);
       p = r.proposal; applied.push(...r.applied); ignored.push(...r.ignored);
     }
   }
+  ignored.push(...stillUnnamed(p));
   const costUsd = (usage.input_tokens * USD_PER_MTOK.input + usage.output_tokens * USD_PER_MTOK.output) / 1e6;
   return { proposal: p, applied, ignored, costUsd, usage };
 }
