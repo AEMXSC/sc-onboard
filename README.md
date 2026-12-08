@@ -16,7 +16,7 @@ moves to EW.
 
 1. **Reads the app.** A headless browser visits its pages and records every piece of content, where it sits, which items repeat (cards become collections), and the JSON the app fetches in the browser.
 2. **Reads the CMS, if there is one.** Contentful, Contentstack or Sanity: their own content model wins. With no CMS connected, content JSON the app already fetches is used, with no credentials.
-3. **Proposes.** Models (EW structured content schemas), records (today's content), bindings (which element shows which field), and a decision for each candidate: model, singleton or skip. Live data (store hours, stock), text that changes between two reads of a page (personalized or live), cookie banners and site chrome are set aside, with the reason.
+3. **Proposes.** Models (EW structured content schemas), records (today's content), bindings (which element shows which field), and a decision for each candidate: model, singleton or skip. Live data (store hours, stock), text that changes between two reads of a page (personalized or live), cookie banners and site chrome are set aside, with the reason. Then the model is **consolidated** as a CMS would have it (`core/consolidate.js`): one type per kind of section (five heroes are one Hero type, a record each), list items inside their section unless they're an entity, one collection per entity (customer logos found on three pages are one list), and data another system owns (transcripts, prices, job listings) set aside. The report lists each change.
 4. **Claude reviews it.** Names, kinds and what to skip. About 3¢ and 10 seconds a run (`claude -p`, your own Claude Code sign-in; no API key).
 5. **A person decides** on the Onboard screen: each candidate with a crop of where it is on the page, its fields and sample values, and Model · Singleton · Skip.
 6. **Applies.** Models and records are written, previewed and published. Images go to EW media (default) or **AEM Assets** (direct binary upload and publish; `AEM_TOKEN`). Anything already there is backed up first.
@@ -80,7 +80,7 @@ PR included.
 
 | Folder | What |
 |---|---|
-| `core/` | Isomorphic ES modules, shared by the CLI, the runner and the screen: the proposal format and its checks, field kinds → EW schemas, merging a CMS import with the crawl, apply, AI readability, scoring |
+| `core/` | Isomorphic ES modules, shared by the CLI, the runner and the screen: the proposal format and its checks, field kinds → EW schemas, merging a CMS import with the crawl, consolidating the model, apply, AI readability, scoring |
 | `importers/` | Each source → the same proposal: the page crawl (`dom.js`), Contentful, Contentstack, Sanity and any JSON API |
 | `runner/` | Node: the crawler (Playwright), the pipeline, Claude's review, apply, verify, the CLI and the local server for the screen |
 | `onboard/` | The Onboard screen, in Experience Workspace's look (Spectrum 2, as SC Studio) |
