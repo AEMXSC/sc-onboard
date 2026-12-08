@@ -48,3 +48,33 @@ export async function addFrontdoorChannel({ org, site, url }, fetchFn) {
   if (!saved.ok) throw new Error(`Saving ${org}/${site}'s config returned HTTP ${saved.status}`);
   return { changes, backup: before };
 }
+
+export const STUDIO_EDITOR = '/app/aemxsc/sc-studio/studio#';
+
+/**
+ * The org config with an editor.path row that opens a folder's records in SC Studio (not Canvas,
+ * which shows a record as raw form blocks). Add only: nothing changes when a row already covers it.
+ */
+export function addRecordsEditor(cfg, folder, editor = STUDIO_EDITOR) {
+  let next = asMultiSheet(cfg);
+  const data = [...(next.data?.data ?? [])];
+  const covered = data.some((r) => r.key === 'editor.path' && (folder === r.value.split('=')[0] || folder.startsWith(`${r.value.split('=')[0]}/`)));
+  if (covered) return { cfg: next, changes: [] };
+  next = withSheet(next, 'data', [...data, { key: 'editor.path', value: `${folder}=${editor}` }]);
+  return { cfg: next, changes: [`org data: records in ${folder} open in SC Studio`] };
+}
+
+/** Writes that row to the org's config (POST, as Experience Workspace saves it). Returns { changes, backup }. */
+export async function addRecordsEditorRow({ org, site, root }, fetchFn) {
+  const at = `https://admin.da.live/config/${org}/`;
+  const res = await fetchFn(at);
+  if (!res.ok) throw new Error(`Reading ${org}'s config returned HTTP ${res.status}`);
+  const before = await res.json();
+  const { cfg, changes } = addRecordsEditor(before, `/${org}/${site}${root}`);
+  if (!changes.length) return { changes, backup: before };
+  const body = new FormData();
+  body.append('config', JSON.stringify(cfg));
+  const saved = await fetchFn(at, { method: 'POST', body });
+  if (!saved.ok) throw new Error(`Saving ${org}'s config returned HTTP ${saved.status}`);
+  return { changes, backup: before };
+}
