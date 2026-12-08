@@ -503,3 +503,69 @@ test('CLI review: the naming request follows the merge pass when models are left
   assert.ok(!r.ignored.some((x) => x.startsWith('still unnamed')));
   assert.equal(r.costUsd, 0.03);
 });
+test('consolidate: a link value that looks like a URL but doesn\'t parse doesn\'t stop it', () => {
+  const p = base();
+  add(p, 'deploy-step', { title: 'text', url: 'url' }, Array.from({ length: 9 }, (_, i) => ({ route: '/docs', data: { title: `Step ${i + 1}`, url: i === 0 ? 'https://<your-app>.vercel.app' : i === 1 ? 'https://' : `https://x.test/docs/${i}` } })));
+  assertSound(consolidate(p).proposal);
+});
+
+test('onboard: when consolidation fails or gives an invalid proposal, the run keeps the import and says why', async () => {
+  const capture = JSON.parse(await readFile(new URL('./fixtures/captures/testbed-local.json', import.meta.url), 'utf8'));
+  const o = { name: 'testbed', url: capture.url, org: 'aemxsc', site: 'onboard-testbed', root: '/ridgeline', pages: 12, review: false };
+  const deps = { crawl: async () => capture, store: { put: async () => {} }, importApi: async () => null };
+  const broken = await onboard(o, { ...deps, consolidateFn: () => { throw new Error('boom'); } });
+  assert.ok(broken.run.log.includes('Consolidation skipped: boom'), broken.run.log.join('\n'));
+  assert.equal(broken.run.status, 'proposed');
+  const invalid = await onboard(o, { ...deps, consolidateFn: (p) => ({ proposal: { ...p, version: 2 }, changes: [] }) });
+  assert.ok(invalid.run.log.some((l) => /^Consolidation skipped: .*version must be 1/.test(l)), invalid.run.log.join('\n'));
+  assert.deepEqual(validateProposal(invalid.proposal), []);
+});
+
+/** A features section whose 9 items were split out (feature, following it); `extra`: one more item. */
+function featureList(extra = null) {
+  const p = base();
+  const items = ['Uploads', 'Encoding', 'Captions', 'Thumbnails', 'Security', 'Analytics', 'Webhooks', 'Live', 'Storage']
+    .map((title) => ({ route: '/features', slug: slugify(title), data: { title, text: `${title}: what it does for your videos, in a sentence.` } }));
+  if (extra) items.push(extra);
+  const paths = items.map((i) => `/x/features/${i.slug}`);
+  add(p, 'feature-list', { heading: 'text', features: { kind: 'list', fields: { feature: { kind: 'reference', schemas: ['feature'] } } } },
+    [{ route: '/features', data: { heading: 'Everything you need', features: paths.map((feature) => ({ feature })) } }]);
+  add(p, 'feature', { title: 'text', text: 'long-text' }, items, { follows: 'feature-list' });
+  return p;
+}
+
+test('consolidate: a list item titled "Security" is content, not chrome: the 9-item features list stays whole', () => {
+  const { proposal: out } = consolidate(featureList());
+  assertSound(out);
+  const list = approved(out).records.find((r) => r.model === 'feature-list').data.features;
+  assert.equal(list.length, 9);
+  assert.ok(JSON.stringify(list).includes('Security'));
+});
+
+test('consolidate: a collection of 4 cards, one titled "Security", keeps all 4', () => {
+  const p = base();
+  add(p, 'pricing-card', { title: 'text', text: 'long-text' }, ['Storage', 'Delivery', 'Security', 'Support']
+    .map((title) => ({ route: '/pricing', data: { title, text: `${title}: what you pay for, in a sentence or two.` } })));
+  const { proposal: out } = consolidate(p);
+  assertSound(out);
+  assert.equal(approved(out).records.filter((r) => r.model === 'pricing-card').length, 4);
+});
+
+test('consolidate: a referenced item that is only chrome leaves its list; the list and its other items stay', () => {
+  const { proposal: out } = consolidate(featureList({ route: '/features', slug: 'log-in', data: { title: 'Log in', text: 'Sign in' } }));
+  assertSound(out);
+  const list = approved(out).records.find((r) => r.model === 'feature-list').data.features;
+  assert.equal(list.length, 9);
+  assert.ok(!JSON.stringify(list).includes('Log in'));
+});
+
+test('review merge: content types from a CMS are never merged, as members or as the merged name', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const p = reviewFixture();
+  add(p, 'landing', heroFields, [{ route: '/cms', data: hero(9) }]);
+  p.models.find((m) => m.name === 'landing').fieldSources = { headline: 'contentful', description: 'contentful', ctaLabel: 'contentful', ctaUrl: 'contentful' };
+  const r = applyPatch(p, { models: [], merges: [{ merge: ['main7', 'landing'], into: 'hero' }, { merge: ['main7', '5px3'], into: 'landing' }] });
+  assert.deepEqual(r.applied, []);
+  assert.match(r.ignored.join('\n'), /merge main7, landing: landing is a content type from the CMS/);
+  assert.match(r.ignored.join('\n'), /merge main7, 5px3: can't be named landing: it's a content type from the CMS/);
+});

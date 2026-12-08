@@ -83,6 +83,9 @@ function entityOf(name) {
   return PART_WORDS.includes(t.at(-1)) ? t.find((x) => ENTITY_WORDS.includes(x)) ?? null : null;
 }
 
+/** A URL's path, or nothing for a value that only looks like a URL ("https://<your-app>.vercel.app"). */
+const pathOf = (v) => { try { return [new URL(v).pathname]; } catch { return []; } };
+
 /** A record with its own page: shown on a page below a listing named for it ("/blog/<slug>"), or linking to a page it's shown on. */
 function hasDetailPage(p, records) {
   const routes = new Map();
@@ -90,7 +93,7 @@ function hasDetailPage(p, records) {
   return records.some((r) => {
     const shown = [...(routes.get(r.path) ?? [])];
     const slug = r.path.split('/').at(-1);
-    const links = Object.values(r.data).filter((v) => typeof v === 'string' && /^https?:\/\//.test(v)).map((v) => new URL(v).pathname);
+    const links = Object.values(r.data).filter((v) => typeof v === 'string' && /^https?:\/\//.test(v)).flatMap((v) => pathOf(v));
     return shown.some((rt) => rt !== '/' && ((rt.split('/').length > 2 && rt.endsWith(`/${slug}`)) || links.includes(rt)));
   });
 }
@@ -114,15 +117,37 @@ function chromeOf(values, pages, shownOn, brand) {
   const place = [...CHROME.place, ...(brand ? [new RegExp(`^${brand}( [a-z]+)? logo$`, 'i')] : [])];
   const at = values.find((v) => place.some((re) => re.test(v)));
   if (at) return `"${at.slice(0, 40)}"`;
-  const ui = values.filter((v) => CHROME.ui.some((re) => re.test(v)));
-  if (ui.length && ui.length * 3 >= values.length) return `"${ui[0].slice(0, 40)}"`;
+  // UI text only when every value is (a card titled "Security" with a sentence under it is content)
+  if (values.length && values.every((v) => CHROME.ui.some((re) => re.test(v)))) return `"${values[0].slice(0, 40)}"`;
   return pages >= 4 && shownOn >= CHROME.everywhere * pages ? 'on nearly every page' : null;
+}
+
+/** Takes these records out of every reference to them: a reference field is emptied, a list loses those entries (bindings follow the list). */
+function unlink(p, paths) {
+  for (const r of p.records) {
+    const data = { ...r.data };
+    for (const [f, v] of Object.entries(r.data)) {
+      if (typeof v === 'string' && paths.has(v)) delete data[f];
+      if (!Array.isArray(v)) continue;
+      const keep = v.map((item, i) => [item, i]).filter(([item]) => !Object.values(item ?? {}).some((x) => paths.has(x)));
+      if (keep.length === v.length) continue;
+      data[f] = keep.map(([item]) => item);
+      const at = new Map(keep.map(([, i], j) => [String(i), String(j)]));
+      p.bindings = p.bindings.flatMap((b) => {
+        const [head, i, ...rest] = String(b.field).split('/');
+        if (b.path !== r.path || head !== f || i === undefined) return [b];
+        return at.has(i) ? [{ ...b, field: [head, at.get(i), ...rest].join('/') }] : [];
+      });
+    }
+    r.data = data;
+  }
 }
 
 /**
  * Site chrome the page crawl kept as content (a header that isn't a <header>): set aside before anything
- * merges. A model that is all chrome is skipped; chrome records of a model that also holds content move to a
- * skipped "<model>-chrome" model of their own (unless something references them: then the model is skipped).
+ * merges. A model that is all chrome, and that nothing references, is skipped; otherwise its chrome records
+ * leave any list that points at them and move to a skipped "<model>-chrome" model of their own (the model,
+ * and the lists referencing it, stay).
  */
 function setAsideChrome(p, changes) {
   const { records, kept, crawled } = index(p);
@@ -140,11 +165,13 @@ function setAsideChrome(p, changes) {
     const hits = records.get(m.name).map((r) => [r, chromeOf(texts(r.data), pages, shownOn(r), brand)]).filter(([, hit]) => hit);
     if (!hits.length) continue;
     const reason = `${CHROME_REASON} Found: ${hits[0][1]}.`;
-    if (hits.length === records.get(m.name).length || hits.some(([r]) => referenced.has(r.path))) {
+    const rs = records.get(m.name);
+    if (hits.length === rs.length && !rs.some((r) => referenced.has(r.path))) {
       skip(p, m.name, reason);
       changes.push(`${m.name} set aside: site chrome (${hits[0][1]})`);
       continue;
     }
+    unlink(p, new Set(hits.map(([r]) => r.path)));
     const name = unusedName(p, `${m.name}-chrome`);
     const moved = new Map(hits.map(([r]) => [r.path, `${p.site.root}/${plural(name)}/${r.path.split('/').at(-1)}`]));
     p.models.push({ ...structuredClone(m), name, title: `${m.title ?? titleOf(m.name)} (site chrome)`, kind: hits.length > 1 ? 'collection' : 'singleton', folder: plural(name) });
