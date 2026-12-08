@@ -65,7 +65,7 @@ export function runOptions(input, { org = 'aemxsc' } = {}) {
 }
 
 /** Runs one onboarding. Returns { run, proposal }; run.json is saved as it goes (screens poll it). */
-export async function onboard(o, { crawl, store, review = null, importApi = null, log = () => {}, extra = {} }) {
+export async function onboard(o, { crawl, store, review = null, importApi = null, log = () => {}, extra = {}, consolidateFn = consolidate }) {
   const started = Date.now();
   const { domOptions = {}, ...meta } = extra; // options for the importers stay out of run.json
   const run = {
@@ -101,10 +101,21 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
     });
     // one type per kind of section, list items in their section, one collection per entity
     const before = modelCounts(proposal);
-    const consolidated = consolidate(proposal);
-    proposal = consolidated.proposal;
-    run.consolidation = { before, after: modelCounts(proposal), pages: cap.routes.length, changes: consolidated.changes };
-    await note(`Consolidated: ${before.types} → ${run.consolidation.after.types} content types, ${before.records} → ${run.consolidation.after.records} records`);
+    // a consolidation that fails, or whose result isn't valid, is left out: the import goes on as it is
+    let consolidated = null;
+    try {
+      consolidated = consolidateFn(proposal);
+      const errors = validateProposal(consolidated.proposal);
+      if (errors.length) throw new Error(errors[0]);
+    } catch (e) {
+      consolidated = null;
+      await note(`Consolidation skipped: ${e.message}`);
+    }
+    if (consolidated) {
+      proposal = consolidated.proposal;
+      run.consolidation = { before, after: modelCounts(proposal), pages: cap.routes.length, changes: consolidated.changes };
+      await note(`Consolidated: ${before.types} → ${run.consolidation.after.types} content types, ${before.records} → ${run.consolidation.after.records} records`);
+    }
     if (o.review && review) {
       proposal = await step('review', async () => {
         try {

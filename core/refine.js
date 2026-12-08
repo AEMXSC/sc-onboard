@@ -399,7 +399,10 @@ function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
     const follows = p.decisions.find((d) => d.model === m.name)?.follows;
     if (follows) throw new Error(`${m.name} is a split list's items: it goes with ${follows}`);
     if (m.namedBy === 'stardust') throw new Error(`${m.name} was named in Stardust: kept as it is`);
+    if (!crawled(m)) throw new Error(`${m.name} is a content type from the CMS: kept as it is`);
   }
+  const named = p.models.find((m) => m.name === into);
+  if (named && !crawled(named)) throw new Error(`can't be named ${into}: it's a content type from the CMS`);
   // into a kept model's name: that model absorbs them (the review is the judgment; fields need no role in common)
   const host = p.models.find((m) => m.name === into && !names.includes(m.name));
   if (host && reviewable(p).includes(host.name) && !p.decisions.find((d) => d.model === host.name)?.follows && host.namedBy !== 'stardust') {
@@ -421,6 +424,9 @@ function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
   if (danglingReferences(next).length > danglingReferences(p).length) throw new Error('it would leave references to records that don\'t exist');
   return { proposal: next, name: r.name, records: r.records };
 }
+
+/** Inferred from the page crawl (a CMS's or an API's types are the source's, never merged). */
+const crawled = (m) => Object.values(m.fieldSources ?? {}).every((s) => s === 'dom');
 
 /** A model renamed everywhere: its folder, record paths, bindings, decisions and references to it. */
 export function renameModel(p, from, to) {
