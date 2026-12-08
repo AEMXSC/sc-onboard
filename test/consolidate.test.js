@@ -316,7 +316,7 @@ test('review merge: a merge that is unsafe is set aside with the reason, and cha
   assert.match(why, /merge main7, logo-strip: .*nothing in common/);
   assert.match(why, /merge main7, 5px3: ctaUrl \(url\) can't go into title \(text\)/);
   assert.match(why, /merge main7, 5px3: can't be named "promo-bar"/);
-  assert.match(why, /merge main7: needs two models or more/);
+  assert.ok(!/merge main7:/.test(why), 'one model is no merge: dropped quietly');
 });
 
 test('review in groups: each group also sees the other models, so it can merge across pages', async () => {
@@ -416,4 +416,44 @@ test('CLI review: one request with the kept models, then the merge pass; both co
   assert.match(r.applied.join('\n'), /merge main1, .* → cta \(14 records\)/);
   assert.equal(r.costUsd, 0.07);
   assertSound(r.proposal);
+});
+test('review merge: unknown members are left out (and said so); a merge of fewer than two models is dropped quietly', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const r = applyPatch(reviewFixture(), { models: [], merges: [
+    { merge: ['main7', '5px3', 'nope'], into: 'hero' },
+    { merge: ['set-bg', 'gone'], into: 'live-hero' },
+    { merge: ['logo-strip'], into: 'logo' },
+  ] });
+  assert.match(r.applied.join('\n'), /merge main7, 5px3, nope → hero \(2 records\)/);
+  assert.match(r.ignored.join('\n'), /merge main7, 5px3, nope: no model nope, left out/);
+  assert.match(r.ignored.join('\n'), /merge set-bg, gone: no model gone, left out/);
+  assert.ok(!r.ignored.some((x) => /logo-strip|needs two/.test(x)), r.ignored.join('\n'));
+  assertSound(r.proposal);
+});
+
+test('review merge: renaming a model to the name a merge in the same patch gives it counts as done', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const r = applyPatch(reviewFixture(), {
+    models: [{ name: 'main7', rename: 'hero' }, { name: '5px3', rename: 'hero' }],
+    merges: [{ merge: ['main7', '5px3'], into: 'hero' }],
+  });
+  assert.deepEqual(r.ignored, []);
+  assert.equal(r.proposal.records.filter((x) => x.model === 'hero').length, 2);
+});
+
+test('review names: machine-made names are spotted; the merge pass names them, and any left unnamed is listed', async () => {
+  const { MERGE_SYSTEM, catalog, machineName } = await import('../core/refine.js');
+  const { reviewWithApi } = await import('../core/review-api.js');
+  for (const n of ['main13s', '513s', '5px29', '55', 'main', 'page-j-jv-yyw-snap', 'set-border-ctx-gray', 'set-bg-ctx-pink2', 'feature-copy2']) assert.ok(machineName(n), n);
+  for (const n of ['hero', 'cta', 'faq', 'customer-logo', 'pricing-explainer', 'blog-post']) assert.ok(!machineName(n), n);
+  const p = ctaFixture();
+  assert.equal(catalog(p).models.find((m) => m.name === 'main1').unnamed, true);
+  const fetchFn = async (url, init) => {
+    const merging = JSON.parse(init.body).system.startsWith(MERGE_SYSTEM);
+    const input = merging ? { merges: [], renames: Array.from({ length: 13 }, (_, i) => ({ name: `main${i + 1}`, rename: `try-cta-${i + 1}` })) } : { models: [] };
+    return Response.json({ content: [{ type: 'tool_use', name: 'patch', input }], usage: {} });
+  };
+  const r = await reviewWithApi(p, { apiKey: 'k', fetchFn });
+  assert.ok(r.applied.includes('model main1 → try-cta-1'));
+  assert.ok(r.ignored.includes('still unnamed: main14'), r.ignored.join('\n'));
 });
