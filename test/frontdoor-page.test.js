@@ -29,10 +29,14 @@ class El {
   setAttribute(a, v) { this.attrs.set(a, String(v)); }
   hasAttribute(a) { return this.attrs.has(a); }
   removeAttribute(a) { this.attrs.delete(a); }
-  append(n) { n.remove?.(); n.parentElement = this; this.children.push(n); }
+  append(...ns) { for (const n of ns) { n.remove?.(); n.parentElement = this; this.children.push(n); } }
   *walk() { yield this; for (const c of this.children) yield* c.walk(); }
   contains(n) { for (let e = n; e; e = e.parentElement) if (e === this) return true; return false; }
   closest(s) { for (let e = this; e; e = e.parentElement) if (e.matches(s)) return e; return null; }
+  addEventListener(type, fn) { ((this.on ??= {})[type] ??= []).push(fn); }
+  fire(type, init = {}) { const e = { type, target: this, preventDefault() {}, stopPropagation() {}, ...init }; for (let n = this; n; n = n.parentElement) (n.on?.[type] ?? []).forEach((fn) => fn(e)); return e; }
+  getBoundingClientRect() { return { top: 10, left: 20, width: 300, height: 100, bottom: 110, right: 320 }; }
+  scrollIntoView() { this.scrolled = true; }
   matches(s, scope) {
     const attr = /^\[([a-z-]+)(?:="(.*)")?\]$/.exec(s);
     if (attr) return attr[2] === undefined ? this.hasAttribute(attr[1]) : this.getAttribute(attr[1]) === attr[2];
@@ -94,17 +98,23 @@ function harness(body, config) {
     querySelectorAll: (s) => body.querySelectorAll(s),
     createComment: () => new El('#comment', ''),
     createElement: (t) => new El(t, t),
+    addEventListener: (type, fn) => body.addEventListener(type, fn),
   };
+  const parent = { posted: [], postMessage(m, o) { this.posted.push([m, o]); } };
   return {
-    body, listeners, timers, debug,
+    body, listeners, timers, debug, parent,
     run: (src) => {
       const g = {
         document, CSS: { escape: (s) => s }, console: { debug: (m) => debug.push(m) },
         addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; },
+        parent, requestAnimationFrame: (fn) => fn(),
       };
+      g.window = g;
       new Function(...Object.keys(g), src)(...Object.values(g));
     },
     draft: (path, list) => listeners['sc:draft']({ detail: { path, data: { sections: list } } }),
+    // an editor talking to the page: what turns on the block toolbar
+    editor: (origin, data = { type: 'structured-content', org: 'a', site: 'b', path: '/r/pages/home', data: {} }) => listeners.message({ origin, source: parent, data }),
   };
 }
 
@@ -324,6 +334,57 @@ test('page script: a copy of a section found by its selectors is filled by its t
   assert.equal(copy.children[0].getAttribute('src'), 'https://ew/new.jpg');
   assert.deepEqual(marks(copy), [['sections/1/image', ''], ['sections/1/title', 'New']]);
   assert.ok(![...copy.walk()].some((e) => e.hasAttribute('data-sc-sub')));
+});
+
+/** The block toolbar the page script draws: its buttons by label, and what pressing one posts. */
+const toolbar = (page) => page.body.querySelectorAll('[data-sc-ui]');
+const button = (page, label) => [...page.body.walk()].find((e) => e.tagName === 'BUTTON' && e.getAttribute('aria-label') === label);
+const press = (page, label) => { button(page, label).fire('pointerdown'); return page.parent.posted.at(-1); };
+
+test('block toolbar: only once an editor has spoken; hovering a section shows its name, move, duplicate, delete and insert', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  page.faq.children[0].fire('mouseover');
+  assert.equal(toolbar(page).length, 0, 'a visitor never sees it');
+  page.editor('https://evil.example');
+  page.faq.children[0].fire('mouseover');
+  assert.equal(toolbar(page).length, 0, 'nor a page framed by anything else');
+
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  page.faq.children[0].fire('mouseover');
+  assert.ok(toolbar(page).length > 0);
+  assert.ok([...page.body.walk()].some((e) => e.textContent === 'Faq'), 'the block\'s name');
+  const at = { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections' };
+  assert.deepEqual(press(page, 'Move up'), [{ ...at, action: 'move', from: 1, to: 0 }, ew]);
+  assert.equal(button(page, 'Move down').disabled, true, 'the last block');
+  assert.deepEqual(press(page, 'Duplicate'), [{ ...at, action: 'duplicate', from: 1 }, ew]);
+  assert.deepEqual(press(page, 'Delete'), [{ ...at, action: 'remove', from: 1 }, ew]);
+  assert.deepEqual(press(page, 'Add a block below'), [{ ...at, action: 'insert', to: 2 }, ew]);
+  assert.deepEqual(press(page, 'Select Faq'), [{ type: 'structured-content-select', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
+
+  page.hero.children[0].fire('mouseover');
+  assert.deepEqual(press(page, 'Move down'), [{ ...at, action: 'move', from: 0, to: 1 }, ew], 'follows the hover');
+  assert.equal(button(page, 'Move up').disabled, true);
+  page.products.children[0].fire('mouseover');
+  assert.equal(toolbar(page).filter((e) => e.style.display !== 'none').length, 0, 'not a block: hidden');
+});
+
+test('block toolbar: SC Studio gets the actions it handles (move, delete); an editor\'s focus outlines and scrolls to the block', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  page.hero.children[1].fire('mouseover');
+  assert.ok(button(page, 'Move down') && button(page, 'Delete'));
+  assert.equal(button(page, 'Duplicate'), undefined);
+  assert.equal(button(page, 'Add a block below'), undefined);
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live', { type: 'structured-content-focus', path: '/r/pages/home', pointer: '/data/sections', index: 1 });
+  assert.equal(page.faq.scrolled, true);
+  assert.ok(button(page, 'Select Faq'), 'its toolbar');
+  assert.doesNotThrow(() => page.editor('https://main--sc-studio--aemxsc.preview.da.live', { type: 'structured-content-focus', path: '/r/pages/home', index: 9 }));
+  assert.deepEqual(page.debug, []);
 });
 
 test('page script: a section with no element of its own keeps its index, and is never copied', async () => {
