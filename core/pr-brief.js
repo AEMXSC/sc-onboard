@@ -19,7 +19,10 @@ export function brief(proposal, { libPath }) {
 on the server, and is editable in SC Studio. Change as little as possible; keep every page looking and
 reading exactly as it does now.
 
-1. ${libPath} is already added (from SC Onboard). In it, replace __ORG__ with "${p.site.org}" and __SITE__ with "${p.site.site}".
+1. ${libPath} is already added (from SC Onboard). In it, replace __ORG__ with "${p.site.org}", __SITE__ with "${p.site.site}" and __ROOT__ with "${p.site.root}".${p.pages?.length ? `
+   This site's pages are built from sections: model "page" has one record per route (${p.pages.map((x) => x.route).join(', ')}).
+   Read it with getPage(route, tier) and render its sections in their order, each by its _type, with the
+   component that renders that section today.` : ''}
 2. For each model below, find where the app gets that content today: search the code for the records'
    values (hardcoded strings, data files) or for the CMS call. Replace it with getRecord(path, tier) for a
    singleton or listRecords(model, folder, tier) for a collection, read ON THE SERVER (a Server Component,

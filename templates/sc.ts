@@ -4,6 +4,7 @@
 // Adapted from AEMXSC/wknd-next src/lib/sc-delivery.ts.
 //
 //   SC_ORG, SC_SITE   the Experience Workspace site (org/site)
+//   SC_ROOT           the records' folder in it ("/acme"): getPage reads <root>/pages/<route>
 //   tier              "live" (published) by default; SC Studio opens the app with ?tier=preview
 //
 // The Structured Content API is an experimental worker, not a supported product API; that is
@@ -13,6 +14,8 @@ const SC_API = process.env.SC_API ?? 'https://sc-api.adobeaem.workers.dev';
 const DA_SC = process.env.DA_SC ?? 'https://da-sc.adobeaem.workers.dev';
 export const SC_ORG = process.env.SC_ORG ?? '__ORG__';
 export const SC_SITE = process.env.SC_SITE ?? '__SITE__';
+// the records' folder in the site (pages are read from <root>/pages/)
+export const SC_ROOT = process.env.SC_ROOT ?? '__ROOT__';
 const TIMEOUT_MS = 5000;
 
 export type Tier = 'live' | 'preview';
@@ -60,6 +63,51 @@ export async function listRecords<T = Record<string, unknown>>(model: string, fo
     .map((r) => r.path);
   const records = await Promise.all(paths.map((p) => getRecord<T>(p, tier)));
   return records.filter((r): r is ScRecord<T> => r !== null);
+}
+
+// Pages built from sections (SC Onboard's page assembly): one record per route at <root>/pages/<slug>,
+// data { title, route, sections: [{ _type, _key, ...fields }] }.
+
+/** A route's page record: "/" → <root>/pages/home, "/blog/a-post" → <root>/pages/blog-a-post. */
+export function pagePath(route: string): string {
+  const slug = route.replace(/\/+$/, '') === '' ? 'home'
+    : (route.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'item');
+  return `${SC_ROOT}/pages/${slug}`;
+}
+
+const RECORD_PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
+type Read = (path: string) => Promise<ScRecord | null>;
+
+/**
+ * Every value in data that is a record path of this site (under SC_ROOT) replaced by that record, and
+ * the references inside those, `depth` levels deep, all of one level at once. A reference that can't be
+ * read keeps its path.
+ */
+export async function resolveReferences<T>(data: T, read: Read, depth = 2): Promise<T> {
+  if (depth <= 0) return data;
+  const walk = async (v: unknown): Promise<unknown> => {
+    if (typeof v === 'string' && v.startsWith(`${SC_ROOT}/`) && RECORD_PATH.test(v)) {
+      const r = await read(v);
+      return r ? { ...r, data: await resolveReferences(r.data, read, depth - 1) } : v;
+    }
+    if (Array.isArray(v)) return Promise.all(v.map(walk));
+    if (v && typeof v === 'object') return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, await walk(x)])));
+    return v;
+  };
+  return (await walk(data)) as T;
+}
+
+/** A route's page record, with the records its sections reference (two levels deep), or null. */
+export async function getPage<T = Record<string, unknown>>(route: string, tier: Tier = 'live'): Promise<ScRecord<T> | null> {
+  const page = await getRecord<T>(pagePath(route), tier);
+  if (!page) return null;
+  const seen = new Map<string, Promise<ScRecord | null>>();
+  const read: Read = (path) => {
+    if (!seen.has(path)) seen.set(path, getRecord(path, tier).catch(() => null));
+    return seen.get(path)!;
+  };
+  return { ...page, data: await resolveReferences(page.data, read) };
 }
 
 /** SC Studio's markup for an element showing one record: spread it on the element. */

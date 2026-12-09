@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+// templates/sc.ts is copied into customer apps as it is; Node strips its types, so it is tested as it ships
+process.env.SC_ORG = 'aemxsc';
+process.env.SC_SITE = 'onboard-x';
+process.env.SC_ROOT = '/acme';
+process.env.DA_SC = 'https://da-sc.test';
+const sc = await import('../templates/sc.ts');
+
+/** EW's records by path; every fetch is counted. A record listed in `fail` answers 500. */
+function ew(records, { fail = [] } = {}) {
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    const path = String(url).replace('https://da-sc.test/live/aemxsc/onboard-x', '').replace('https://da-sc.test/preview/aemxsc/onboard-x', '');
+    calls.push(String(url));
+    if (fail.includes(path)) return new Response('boom', { status: 500 });
+    const data = records[path];
+    return data ? Response.json({ metadata: { schemaName: 'x' }, data }) : new Response('no', { status: 404 });
+  };
+  return calls;
+}
+
+test('pagePath: the page record SC Onboard writes for a route', async () => {
+  const { pagePath } = await import('../core/pages.js');
+  for (const route of ['/', '/blog/Fence-Repair_Checklist/', '/café/menu', '/a/b/c']) assert.equal(sc.pagePath(route), pagePath('/acme', route), route);
+  assert.equal(sc.pagePath('/'), '/acme/pages/home');
+  assert.equal(sc.pagePath('/blog/Fence-Repair_Checklist/'), '/acme/pages/blog-fence-repair-checklist');
+});
+
+test('getPage: the page record with its references resolved two levels deep, in parallel, each fetched once', async () => {
+  const calls = ew({
+    '/acme/pages/home': { title: 'Home', route: '/', sections: [
+      { _type: 'hero', _key: 's1', title: 'Hi', author: '/acme/authors/ann' },
+      { _type: 'quote', _key: 's2', by: '/acme/authors/ann', also: ['/acme/authors/bob'] },
+      { _type: 'cta', _key: 's3', link: '/pricing', text: '/acme is our root' },
+    ] },
+    '/acme/authors/ann': { name: 'Ann', team: '/acme/teams/core' },
+    '/acme/authors/bob': { name: 'Bob' },
+    '/acme/teams/core': { name: 'Core', lead: '/acme/authors/ann' },
+  });
+  const page = await sc.getPage('/');
+  assert.equal(page.path, '/acme/pages/home');
+  const [hero, quote, cta] = page.data.sections;
+  assert.equal(hero.author.data.name, 'Ann');
+  assert.equal(hero.author.path, '/acme/authors/ann');
+  assert.equal(hero.author.data.team.data.name, 'Core', 'depth 2');
+  assert.equal(hero.author.data.team.data.lead, '/acme/authors/ann', 'depth 3 stays a path');
+  assert.equal(quote.by.data.name, 'Ann');
+  assert.equal(quote.also[0].data.name, 'Bob');
+  assert.equal(cta.link, '/pricing', 'a link is not a record');
+  assert.equal(cta.text, '/acme is our root');
+  assert.equal(calls.filter((u) => u.endsWith('/acme/authors/ann')).length, 1, 'one fetch per record');
+  assert.equal(calls.length, 4);
+});
+
+test('getPage: a missing or failing reference leaves its path; no page record is null; preview reads the preview tier', async () => {
+  const calls = ew({ '/acme/pages/about': { route: '/about', sections: [{ _type: 'x', _key: 'a', ref: '/acme/gone/one', bad: '/acme/bad/one' }] } }, { fail: ['/acme/bad/one'] });
+  const page = await sc.getPage('/about', 'preview');
+  assert.equal(page.data.sections[0].ref, '/acme/gone/one');
+  assert.equal(page.data.sections[0].bad, '/acme/bad/one');
+  assert.ok(calls.every((u) => u.startsWith('https://da-sc.test/preview/')));
+  assert.equal(await sc.getPage('/nowhere'), null);
+});
