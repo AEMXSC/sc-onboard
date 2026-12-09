@@ -357,7 +357,7 @@ const paths=new Set([...document.querySelectorAll('[data-content-path]')].map((e
 const p=[],f=[],seen=new Set();v.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
 navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:v.length,p,f}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
-const showRecord=()=>{try{const m=/^#sc-record=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[1]))+'"]');if(!el)return;el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.scrollIntoView({block:'center'});}catch(e){}};
+const showRecord=()=>{try{const m=/^#sc-record=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[1]))+'"]');if(!el)return;el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.style.scrollMarginTop='120px';el.scrollIntoView({block:'start'});}catch(e){}};
 setTimeout(showRecord,1200);setTimeout(showRecord,4000);
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)

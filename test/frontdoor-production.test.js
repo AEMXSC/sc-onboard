@@ -615,5 +615,6 @@ test('MARK: #sc-record=<path> outlines that record and scrolls to it', async () 
   new Function(...Object.keys(g), src)(...Object.values(g));
   timers.filter(([, ms]) => ms < 15000).forEach(([fn]) => fn());
   assert.match(target.style.outline ?? '', /solid/);
-  assert.equal(target.scrolled?.block, 'center');
+  assert.equal(target.scrolled?.block, 'start', 'to the top, clear of a sticky header (scroll margin)');
+  assert.equal(target.style.scrollMarginTop, '120px');
 });
