@@ -259,6 +259,22 @@ async function acceptConsent(page) {
 }
 
 /**
+ * In the page, before its screenshot: hides consent banners still showing (one with no accept button, such
+ * as a US privacy notice) and fixed overlays that read like one. Returns how many it hid.
+ */
+export function hideBanners(banners = []) {
+  const NOTICE = /\b(cookies?|consent|do not sell|ad targeting|your privacy)\b/i;
+  const out = new Set(banners.length ? document.querySelectorAll(banners.join(', ')) : []);
+  for (const el of document.body.querySelectorAll('*')) {
+    if (out.has(el) || getComputedStyle(el).position !== 'fixed') continue;
+    const text = el.textContent ?? '';
+    if (text.length < 2000 && NOTICE.test(text)) out.add(el);
+  }
+  out.forEach((el) => el.style.setProperty('display', 'none', 'important'));
+  return out.size;
+}
+
+/**
  * Crawls `url` (and same-origin pages it links to, up to maxRoutes) into `outDir`:
  * capture.json and screenshots/<n>.png. Returns the capture.
  */
@@ -326,6 +342,7 @@ export async function crawl(url, { launch, store, maxRoutes = MAX_ROUTES, log = 
         const ssr = await plain.evaluate(locate, inv.elements.map((e) => ({ tag: e.tag, text: e.kind === 'image' ? null : e.text, src: e.kind === 'image' ? e.src : null }))).catch(() => []);
         await plain.close();
         inv.elements.forEach((e, i) => { if (ssr[i]) e.ssrSelector = ssr[i]; });
+        await page.evaluate(hideBanners, CONSENT_BANNERS).catch(() => {});
         const picture = await page.screenshot({ fullPage: true, type: 'jpeg', quality: 70 });
         const raw = await (await fetchFn(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SC-Onboard-NoJS/1.0)' } })).text();
         return { route, inv, picture, rawText: textWithoutJs(raw) };
