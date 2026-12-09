@@ -381,6 +381,60 @@ test('block toolbar: only once an editor has spoken; hovering a section shows it
   assert.equal(toolbar(page).filter((e) => e.style.display !== 'none').length, 0, 'not a block: hidden');
 });
 
+test('block menu: right-click a block in EW Headless for its actions; Escape or an action closes it; SC Studio keeps the browser\'s menu', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  const menu = () => [...page.body.walk()].find((e) => e.getAttribute?.('role') === 'menu');
+  const item = (label) => [...menu().walk()].find((e) => e.tagName === 'BUTTON' && e.getAttribute('aria-label') === label);
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  let e = page.faq.children[0].fire('contextmenu', { clientX: 40, clientY: 60, preventDefault() { this.prevented = true; } });
+  assert.equal(menu(), undefined);
+  assert.equal(e.prevented, undefined, 'the browser\'s own menu');
+
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  e = page.faq.children[0].fire('contextmenu', { clientX: 40, clientY: 60, preventDefault() { this.prevented = true; } });
+  assert.equal(e.prevented, true);
+  assert.deepEqual([...menu().walk()].filter((x) => x.tagName === 'BUTTON').map((b) => b.getAttribute('aria-label')),
+    ['Select Faq', 'Move up', 'Move down', 'Duplicate', 'Hide', 'Add a block above', 'Add a block below', 'Delete']);
+  assert.equal(item('Move down').disabled, true, 'the last block');
+  const at = { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections' };
+  item('Add a block above').fire('pointerdown');
+  assert.deepEqual(page.parent.posted.at(-1), [{ ...at, action: 'insert', to: 1 }, ew]);
+  assert.equal(menu(), undefined, 'an action closes it');
+  page.draft('/r/pages/home', published);
+  page.hero.children[0].fire('contextmenu', { clientX: 40, clientY: 20 });
+  assert.ok(menu());
+  page.body.fire('keydown', { key: 'Escape' });
+  assert.equal(menu(), undefined, 'Escape closes it');
+});
+
+test('block drag: the toolbar\'s handle drags a block; a line shows where it lands; dropping posts the move', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.hero.getBoundingClientRect = () => ({ top: 0, left: 0, width: 300, height: 100, bottom: 100, right: 300 });
+  page.faq.getBoundingClientRect = () => ({ top: 200, left: 0, width: 300, height: 100, bottom: 300, right: 300 });
+  page.run(src);
+  const ew = 'https://main--sc-studio--aemxsc.preview.da.live';
+  page.editor(ew);
+  hover(page, page.faq.children[0]);
+  button(page, 'Drag to move').fire('pointerdown');
+  page.body.fire('pointermove', { clientY: 20 });
+  const line = [...page.body.walk()].find((x) => x.hasAttribute?.('data-sc-drop'));
+  assert.ok(line && line.style.display !== 'none', 'the drop line');
+  assert.equal(line.style.top, '-2px', 'above the hero');
+  page.body.fire('pointerup', { clientY: 20 });
+  assert.deepEqual(page.parent.posted.at(-1), [{ type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'move', from: 1, to: 0 }, ew]);
+  assert.equal(line.style.display, 'none');
+  page.draft('/r/pages/home', published);
+  const sent = page.parent.posted.length;
+  hover(page, page.faq.children[0]);
+  button(page, 'Drag to move').fire('pointerdown');
+  page.body.fire('pointerup', { clientY: 260 });
+  assert.equal(page.parent.posted.length, sent, 'dropped where it was: nothing to move');
+});
+
 test('block toolbar: crossing another block on the way to the toolbar doesn\'t move it', async () => {
   const src = await script();
   const page = homePage({ sections: published });
