@@ -116,11 +116,11 @@ test('front door: a reordered list is a move, not an edit', async () => {
   assert.equal(reorderedEntries(bindings, (x) => edited[x.field]).size, 0);
 });
 
-test('org config: records open in SC Studio, add only, a covering row is enough', async () => {
+test('site config: records open in SC Studio, add only, a covering row is enough', async () => {
   const { addRecordsEditor, addRecordsEditorRow } = await import('../core/site-config.js');
   const org = { ':type': 'multi-sheet', ':names': ['data', 'permissions'], data: { data: [{ key: 'editor.path', value: '/aemxsc/citizens/sc=/app/aemxsc/sc-studio/studio#' }] }, permissions: { data: [{ path: '/ + **', groups: 'a@adobe.com', actions: 'write' }] } };
   const { cfg, changes } = addRecordsEditor(org, '/aemxsc/onboard-sanity/sanity');
-  assert.deepEqual(changes, ['org data: records in /aemxsc/onboard-sanity/sanity open in SC Studio']);
+  assert.deepEqual(changes, ['site data: records in /aemxsc/onboard-sanity/sanity open in SC Studio']);
   assert.ok(cfg.data.data.some((r) => r.value === '/aemxsc/onboard-sanity/sanity=/app/aemxsc/sc-studio/studio#'));
   assert.equal(cfg.data.data.length, 2, 'the existing row is kept');
   assert.deepEqual(cfg.permissions, org.permissions, 'other sheets are kept');
@@ -133,28 +133,32 @@ test('org config: records open in SC Studio, add only, a covering row is enough'
     return Response.json(org);
   };
   const r = await addRecordsEditorRow({ org: 'aemxsc', site: 'onboard-mux2', root: '/mux' }, fetchFn);
-  assert.equal(posts[0][0], 'https://admin.da.live/config/aemxsc/');
+  assert.equal(posts[0][0], 'https://admin.da.live/config/aemxsc/onboard-mux2/', 'the site\'s config: Helix 6 sites read only theirs');
   assert.ok(posts[0][1].data.data.some((x) => x.value === '/aemxsc/onboard-mux2/mux=/app/aemxsc/sc-studio/studio#'));
+  assert.equal(posts[0][1][':names'][0], 'data', 'Experience Workspace reads a config\'s first sheet only');
   assert.deepEqual(r.backup, org);
   assert.ok(!posts[0][1].data.data.some((x) => x.value.includes('ew-headless')), 'no page records: no workspace row');
 });
 
-test('org config: page records open in the EW Headless workspace (the longest folder wins in Experience Workspace)', async () => {
+test('site config: page records open in the EW Headless workspace (the longest folder wins in Experience Workspace)', async () => {
   const { addRecordsEditor, addRecordsEditorRow, WORKSPACE_EDITOR } = await import('../core/site-config.js');
   const org = { ':type': 'multi-sheet', ':names': ['data'], data: { data: [{ key: 'editor.path', value: '/aemxsc/onboard-mux3/mux=/app/aemxsc/sc-studio/studio#' }] } };
   const { cfg, changes } = addRecordsEditor(org, '/aemxsc/onboard-mux3/mux/pages', WORKSPACE_EDITOR, { exact: true });
-  assert.deepEqual(changes, ['org data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless']);
+  assert.deepEqual(changes, ['site data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless']);
   assert.ok(cfg.data.data.some((r) => r.value === '/aemxsc/onboard-mux3/mux/pages=/app/aemxsc/ew-headless/workspace#'));
   assert.equal(addRecordsEditor(cfg, '/aemxsc/onboard-mux3/mux/pages', WORKSPACE_EDITOR, { exact: true }).changes.length, 0, 'idempotent');
+  const site = { ':type': 'multi-sheet', ':names': ['channels', 'data'], channels: { data: [{ label: 'App', url: 'https://x/?tier={tier}' }] }, data: { data: [{ key: 'sc-studio.form', value: 'live' }, { key: 'editor.path', value: '/aemxsc/onboard-mux3/mux=/app/aemxsc/sc-studio/studio#' }] } };
   const posts = [];
   const fetchFn = async (url, init = {}) => {
     if (init.method === 'POST') { posts.push(JSON.parse(init.body.get('config'))); return new Response('', { status: 201 }); }
-    return Response.json(org);
+    return Response.json(site);
   };
   const r = await addRecordsEditorRow({ org: 'aemxsc', site: 'onboard-mux3', root: '/mux', pages: true }, fetchFn);
-  assert.deepEqual(r.changes, ['org data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless'], 'the folder row exists: only the pages row');
+  assert.deepEqual(r.changes, ['site data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless'], 'the folder row exists: only the pages row');
   assert.equal(posts.length, 1, 'one save for both');
   assert.ok(posts[0].data.data.some((x) => x.value === '/aemxsc/onboard-mux3/mux/pages=/app/aemxsc/ew-headless/workspace#'));
+  assert.deepEqual(posts[0][':names'], ['data', 'channels'], 'data first; the channels kept');
+  assert.deepEqual(posts[0].channels, site.channels);
 });
 
 test('layoutNote: a site not on the shared code says its records will not show in the app in Layout', async () => {

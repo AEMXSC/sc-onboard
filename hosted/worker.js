@@ -437,12 +437,12 @@ async function apply(request, env, name, token) {
       log.push(`The front door couldn't be listed as a channel: ${e.message}`);
     }
     // the records open in SC Studio, not in Canvas, and page records in the EW Headless workspace
-    // (org editor.path rows; add only, backed up first)
+    // (site editor.path rows; add only, backed up first)
     try {
       const ed = await addRecordsEditorRow({
         org: proposal.site.org, site: proposal.site.site, root: proposal.site.root, pages: Boolean(proposal.pages?.length),
       }, authed(token));
-      if (ed.changes.length) await env.RUNS.put(`runs/${name}/org-config-backup-${Date.now()}.json`, JSON.stringify(ed.backup));
+      if (ed.changes.length) await env.RUNS.put(`runs/${name}/site-config-backup-${Date.now()}.json`, JSON.stringify(ed.backup));
       log.push(...ed.changes);
     } catch (e) {
       log.push(`The records couldn't be set to open in SC Studio: ${e.message}`);
