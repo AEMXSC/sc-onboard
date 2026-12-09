@@ -383,7 +383,7 @@ if(p===r.path&&el.tagName!=='IMG'&&typeof r.values[f]==='string')el.textContent=
 parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}catch(x){}};
 // SC Studio's live drafts (its README, "Live drafts"): only from Studio, its parent window, for this site
 const studioDraft=(e)=>{try{const x=e.data;if(!x||x.type!=='structured-content'||e.source!==parent||!site||!x.data||typeof x.data!=='object'||typeof x.path!=='string')return;
-if(!/^https:\/\/[a-z0-9-]+--sc-studio--aemxsc\.(preview\.da\.live|aem\.(page|live))$/.test(e.origin||'')||x.org+'/'+x.site!==site)return;
+if(!/^https:\/\/[a-z0-9-]+--(sc-studio|ew-headless)--aemxsc\.(preview\.da\.live|aem\.(page|live))$/.test(e.origin||'')||x.org+'/'+x.site!==site)return;
 for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
 if(p!==x.path||f.indexOf('/')>=0||el.tagName==='IMG'||typeof x.data[f]!=='string')continue;const t=x.data[f].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();if(n(el.textContent)!==n(t))el.textContent=t;}
 dispatchEvent(new CustomEvent('sc:draft',{detail:{path:x.path,data:x.data}}));}catch(err){}};
@@ -476,12 +476,13 @@ el.setAttribute('data-content-path',path);unmark(el);
 if(el.hasAttribute('data-sc-loose')||el.hasAttribute('data-sc-loose-copy')){for(const fe of [el,...el.querySelectorAll('[data-sc-sub]')]){const f=fe.getAttribute('data-sc-sub'),ty=fe.getAttribute('data-sc-aue');if(f&&ty)fill(fe,f,ty,x,i,clone);}return;}
 const t=(!clone&&own[x.k])||tpl[x.t];if(!t)return;
 for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&&t.aue[f];if(fe&&ty)fill(fe,f,ty,x,i,clone);}});
-if(cur)show(cur);
+if(cur)show(cur);busy=false;
 const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
 // the block toolbar, for an editor (SC Studio or EW Headless) that framed this page and spoke to it
-let order=[],editor=null,cur=null,ui=null;
+let order=[],editor=null,cur=null,ui=null,busy=false;
 const EDITOR=/^https:\/\/[a-z0-9-]+--(sc-studio|ew-headless)--aemxsc\.(preview\.da\.live|aem\.(page|live))$/;
-const post=(m)=>{try{if(editor)parent.postMessage(Object.assign({path,pointer:'/data/sections'},m),editor);}catch(e){}};
+// an action waits for the editor's next draft (or 2 s): a second press would act on a stale index
+const post=(m)=>{try{if(!editor||busy)return;if(m.type==='structured-content-action'){busy=true;setTimeout(()=>{busy=false;},2000);}parent.postMessage(Object.assign({path,pointer:'/data/sections'},m),editor);}catch(e){}};
 const css=(el,o)=>{for(const k of Object.keys(o))el.style[k]=o[k];return el;};
 const nameOf=(t)=>{const s=String(t||'Block').replace(/[-_]+/g,' ');return s.charAt(0).toUpperCase()+s.slice(1);};
 const btn=(text,aria,fn,disabled)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.title=aria;b.setAttribute('aria-label',aria);b.disabled=!!disabled;
@@ -489,10 +490,12 @@ css(b,{all:'unset',cursor:disabled?'default':'pointer',opacity:disabled?'0.45':'
 // pointerdown: SC Studio's bridge stops every click in edit mode
 b.addEventListener('pointerdown',(e)=>{try{e.preventDefault();e.stopPropagation();if(!b.disabled)fn();}catch(x){}});return b;};
 const slide=(rs,move)=>{let tops=null;try{if(editor)tops=rs.map((r)=>r.getBoundingClientRect().top);}catch(e){}move();if(!tops)return;
-try{rs.forEach((r,i)=>{const dy=tops[i]-r.getBoundingClientRect().top;if(!dy)return;const was=r.style.transform||'';css(r,{transition:'none',transform:'translateY('+dy+'px)'});
-requestAnimationFrame(()=>requestAnimationFrame(()=>{css(r,{transition:'transform .25s ease',transform:was});setTimeout(()=>{r.style.transition='';},300);}));});}catch(e){}};
+try{rs.forEach((r,i)=>{const dy=tops[i]-r.getBoundingClientRect().top;if(!dy)return;const was=r.style.transform||'',wasT=r.style.transition||'';css(r,{transition:'none',transform:('translateY('+dy+'px) '+was).trim()});
+requestAnimationFrame(()=>requestAnimationFrame(()=>{css(r,{transition:'transform .25s ease',transform:was});setTimeout(()=>{r.style.transition=wasT;},300);}));});}catch(e){}};
 const hide=()=>{cur=null;if(ui)ui.style.display='none';};
-const place=()=>{try{const r=cur.getBoundingClientRect();css(ui,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',display:''});}catch(e){hide();}};
+const place=()=>{try{const r=cur.getBoundingClientRect();css(ui,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',display:''});
+// the bar sits above the block, or inside its top edge when that's above the viewport
+const bar=ui.children[0];if(bar)bar.style.top=r.top<28?(Math.min(r.height-28,-r.top)+2)+'px':'-28px';}catch(e){hide();}};
 const show=(root)=>{try{const k=root&&!root.hasAttribute('data-sc-hidden')&&root.getAttribute('data-sc-key');const i=k?order.indexOf(k):-1;if(i<0){hide();return;}
 cur=root;if(!ui){ui=css(document.createElement('div'),{position:'fixed',zIndex:'2147483646',pointerEvents:'none',border:'2px solid #3b63fb',borderRadius:'4px',boxSizing:'border-box'});ui.setAttribute('data-sc-ui','');document.body.append(ui);}
 const full=/--ew-headless--/.test(editor),n=order.length,name=nameOf(root.getAttribute('data-sc-type')||types[k]||(last[i]&&last[i]._type));

@@ -357,18 +357,45 @@ test('block toolbar: only once an editor has spoken; hovering a section shows it
   assert.ok(toolbar(page).length > 0);
   assert.ok([...page.body.walk()].some((e) => e.textContent === 'Faq'), 'the block\'s name');
   const at = { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections' };
-  assert.deepEqual(press(page, 'Move up'), [{ ...at, action: 'move', from: 1, to: 0 }, ew]);
+  // each action waits for the editor's next draft (as it comes back 250 ms later)
+  const act = (label) => { const p = press(page, label); page.draft('/r/pages/home', published); return p; };
+  assert.deepEqual(act('Move up'), [{ ...at, action: 'move', from: 1, to: 0 }, ew]);
   assert.equal(button(page, 'Move down').disabled, true, 'the last block');
-  assert.deepEqual(press(page, 'Duplicate'), [{ ...at, action: 'duplicate', from: 1 }, ew]);
-  assert.deepEqual(press(page, 'Delete'), [{ ...at, action: 'remove', from: 1 }, ew]);
-  assert.deepEqual(press(page, 'Add a block below'), [{ ...at, action: 'insert', to: 2 }, ew]);
-  assert.deepEqual(press(page, 'Select Faq'), [{ type: 'structured-content-select', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
+  assert.deepEqual(act('Duplicate'), [{ ...at, action: 'duplicate', from: 1 }, ew]);
+  assert.deepEqual(act('Delete'), [{ ...at, action: 'remove', from: 1 }, ew]);
+  assert.deepEqual(act('Add a block below'), [{ ...at, action: 'insert', to: 2 }, ew]);
+  assert.deepEqual(act('Select Faq'), [{ type: 'structured-content-select', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
 
   page.hero.children[0].fire('mouseover');
   assert.deepEqual(press(page, 'Move down'), [{ ...at, action: 'move', from: 0, to: 1 }, ew], 'follows the hover');
   assert.equal(button(page, 'Move up').disabled, true);
+  const sent = page.parent.posted.length;
+  button(page, 'Delete').fire('pointerdown');
+  assert.equal(page.parent.posted.length, sent, 'a second press before the draft comes back is ignored (no double delete)');
+  page.draft('/r/pages/home', [published[1], published[0]]);
+  page.hero.children[0].fire('mouseover');
+  assert.deepEqual(press(page, 'Move up'), [{ ...at, action: 'move', from: 1, to: 0 }, ew], 'after the draft: the block\'s new index');
   page.products.children[0].fire('mouseover');
   assert.equal(toolbar(page).filter((e) => e.style.display !== 'none').length, 0, 'not a block: hidden');
+});
+
+test('block toolbar: stays on screen for a block at the top of the viewport; the slide keeps the app\'s own transform and transition', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.hero.getBoundingClientRect = () => ({ top: -400, left: 0, width: 300, height: 900, bottom: 500, right: 300 });
+  page.run(src);
+  page.editor('https://main--ew-headless--aemxsc.preview.da.live');
+  page.hero.children[0].fire('mouseover');
+  const [ui] = toolbar(page);
+  assert.ok(parseFloat(ui.style.top) + parseFloat(ui.children[0].style.top) >= 0, 'the bar is inside the viewport');
+  page.faq.style.transform = 'translateX(-50%)';
+  page.faq.style.transition = 'opacity .2s';
+  let calls = 0;
+  page.faq.getBoundingClientRect = () => { calls += 1; return { top: calls === 1 ? 500 : 100, left: 0, width: 300, height: 100, bottom: 600, right: 300 }; };
+  page.draft('/r/pages/home', [published[1], published[0]]);
+  page.timers.filter(([, ms]) => ms === 300).forEach(([fn]) => fn());
+  assert.equal(page.faq.style.transform, 'translateX(-50%)');
+  assert.equal(page.faq.style.transition, 'opacity .2s');
 });
 
 test('block toolbar: SC Studio gets the actions it handles (move, delete); an editor\'s focus outlines and scrolls to the block', async () => {
@@ -519,7 +546,8 @@ test('MARK speaks SC Studio\'s live drafts: says it\'s ready, and passes a draft
   const studio = 'https://main--sc-studio--aemxsc.preview.da.live';
   const draft = { type: 'structured-content', org: 'a', site: 'b', path: '/r/pages/home', data: { sections: [{ _key: 'sR' }, { _key: 'sB' }] } };
   m.listeners.message({ origin: studio, source: m.parent, data: draft });
-  assert.deepEqual(m.dispatched.map((e) => [e.type, e.detail.path, e.detail.data.sections.length]), [['sc:draft', '/r/pages/home', 2]]);
+  m.listeners.message({ origin: 'https://workspace-shell--ew-headless--aemxsc.preview.da.live', source: m.parent, data: draft });
+  assert.deepEqual(m.dispatched.map((e) => [e.type, e.detail.path, e.detail.data.sections.length]), [['sc:draft', '/r/pages/home', 2], ['sc:draft', '/r/pages/home', 2]], 'SC Studio and EW Headless');
   for (const [why, e] of [
     ['another origin', { origin: 'https://evil.example', source: m.parent, data: draft }],
     ['a look-alike origin', { origin: 'https://main--sc-studio--aemxsc.preview.da.live.evil.example', source: m.parent, data: draft }],
@@ -528,7 +556,7 @@ test('MARK speaks SC Studio\'s live drafts: says it\'s ready, and passes a draft
     ['no data', { origin: studio, source: m.parent, data: { ...draft, data: null } }],
   ]) {
     m.listeners.message(e);
-    assert.equal(m.dispatched.length, 1, why);
+    assert.equal(m.dispatched.length, 2, why);
   }
 });
 
