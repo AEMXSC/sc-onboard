@@ -46,7 +46,7 @@ import { RUN_NAME, onboard, runOptions } from '../core/onboard.js';
 import { danglingReferences, validateProposal, withDecision } from '../core/proposal.js';
 import { reviewWithApi } from '../core/review-api.js';
 import { createSite } from '../core/site.js';
-import { addFrontdoorChannel, addRecordsEditorRow } from '../core/site-config.js';
+import { addFrontdoorChannel, addRecordsEditorRow, layoutNote } from '../core/site-config.js';
 
 const ORIGINS = /^(https:\/\/([a-z0-9-]+\.)*(da\.live|aem\.live|aem\.page)|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
@@ -395,6 +395,9 @@ async function apply(request, env, name, token) {
     await progress({ done: 0, total: ops.length, label: 'creating the site' });
     await createSite({ org: proposal.site.org, site: proposal.site.site, helix6: true, codeRepo: env.CODE_REPO }, fetchFn);
     log.push(`created the site ${proposal.site.org}/${proposal.site.site} (Helix 6)`);
+  } else {
+    const note = layoutNote(await found.json().catch(() => null), env.CODE_REPO);
+    if (note) log.push(note);
   }
   let lastCheck = 0;
   const { backups, conflicts } = await checkExisting(ops, fetchFn, {
