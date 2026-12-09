@@ -66,28 +66,32 @@ export function addRecordsEditor(cfg, folder, editor = STUDIO_EDITOR, { exact = 
   const covered = data.some((r) => r.key === 'editor.path' && (folder === r.value.split('=')[0] || (!exact && folder.startsWith(`${r.value.split('=')[0]}/`))));
   if (covered) return { cfg: next, changes: [] };
   next = withSheet(next, 'data', [...data, { key: 'editor.path', value: `${folder}=${editor}` }]);
-  return { cfg: next, changes: [`org data: records in ${folder} open in ${EDITOR_NAMES[editor] ?? editor}`] };
+  return { cfg: next, changes: [`site data: records in ${folder} open in ${EDITOR_NAMES[editor] ?? editor}`] };
 }
 
+// Experience Workspace reads only a config's first sheet for editor.path: data goes first
+const dataFirst = (cfg) => ({ ...cfg, ':names': ['data', ...(cfg[':names'] ?? []).filter((n) => n !== 'data')] });
+
 /**
- * Writes those rows to the org's config (POST, as Experience Workspace saves it), in one save: the
- * records' folder in SC Studio and, with page records, their folder in the workspace.
+ * Writes those rows to the site's config (POST, as Experience Workspace saves it), in one save: the
+ * records' folder in SC Studio and, with page records, their folder in the workspace. The site's
+ * config, not the org's: a Helix 6 site reads only its own (and every site reads it, before the org's).
  * Returns { changes, backup }.
  */
 export async function addRecordsEditorRow({ org, site, root, pages = false }, fetchFn) {
-  const at = `https://admin.da.live/config/${org}/`;
+  const at = `https://admin.da.live/config/${org}/${site}/`;
   const res = await fetchFn(at);
-  if (!res.ok) throw new Error(`Reading ${org}'s config returned HTTP ${res.status}`);
-  const before = await res.json();
+  if (!res.ok && res.status !== 404) throw new Error(`Reading ${org}/${site}'s config returned HTTP ${res.status}`);
+  const before = res.ok ? await res.json() : null;
   const folder = `/${org}/${site}${root}`;
   const records = addRecordsEditor(before, folder);
   const pageRows = pages ? addRecordsEditor(records.cfg, `${folder}/pages`, WORKSPACE_EDITOR, { exact: true }) : { cfg: records.cfg, changes: [] };
   const changes = [...records.changes, ...pageRows.changes];
   if (!changes.length) return { changes, backup: before };
   const body = new FormData();
-  body.append('config', JSON.stringify(pageRows.cfg));
+  body.append('config', JSON.stringify(dataFirst(pageRows.cfg)));
   const saved = await fetchFn(at, { method: 'POST', body });
-  if (!saved.ok) throw new Error(`Saving ${org}'s config returned HTTP ${saved.status}`);
+  if (!saved.ok) throw new Error(`Saving ${org}/${site}'s config returned HTTP ${saved.status}`);
   return { changes, backup: before };
 }
 
