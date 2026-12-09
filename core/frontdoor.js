@@ -30,7 +30,7 @@ export function knownTexts(p, routes) {
 
 /**
  * { origin, site, routes: { route: [{ selector, path, field, aue, label }] }, known: [{ text, path, field }],
- *   pages?: { route: { path, keys, types, templates } } }
+ *   pages?: { route: { path, keys, types, templates, own } } }
  * A page record's section bindings also carry their section's key and the field under it (key, sub), so the
  * edge finds the value wherever an author moved the section, and pg: the page script marks them, not MARK.
  */
@@ -39,7 +39,7 @@ export function frontdoorConfig(proposal, { origin, edsRoutes = [] } = {}) {
   const titles = new Map(p.models.flatMap((m) => Object.entries(m.schema.properties).map(([f, prop]) => [`${m.name}.${f}`, prop.title ?? f])));
   const records = new Map(p.records.map((r) => [r.path, r]));
   const pages = Object.fromEntries((p.pages ?? []).filter((x) => records.has(x.path))
-    .map(({ route, path, keys, types, templates }) => [route, { path, keys, types, templates }]));
+    .map(({ route, path, keys, types, templates, own }) => [route, { path, keys, types, templates, own }]));
   const routes = {};
   for (const b of p.bindings) {
     const section = /^sections\/(\d+)\/(.+)$/.exec(b.field);

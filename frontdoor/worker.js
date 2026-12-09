@@ -315,7 +315,10 @@ async function receiveCoverage(request, env, url) {
 }
 
 // String.raw: the script's regular expressions keep their backslashes
-const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const all=JSON.parse(d.textContent);const v=all.filter((b)=>!b.pg);const site=d.dataset.site;
+const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const all=JSON.parse(d.textContent);const v=all;const site=d.dataset.site;
+const pos=new Map();for(const b of all){const m=b.key&&/^sections\/(\d+)\//.exec(b.field||'');if(m)pos.set(b.key,+m[1]);}
+const fieldOf=(b)=>(b.key?(pos.has(b.key)?'sections/'+pos.get(b.key)+'/'+b.sub:null):b.field);
+const owned=(b)=>{try{return !!b.pg&&!!document.querySelector('[data-sc-key="'+CSS.escape(b.key)+'"]');}catch(e){return false;}};
 const keepSite=()=>{if(site&&!document.querySelector('meta[name="sc:site"]')){const m=document.createElement('meta');m.name='sc:site';m.content=site;document.head.append(m);return true;}return false;};
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
 const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
@@ -328,7 +331,7 @@ const pool=[...document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,but
 const used=new Set();for(const b of need){const s=n(b.sample).slice(0,30);
 const hit=pool.find(([e,t])=>!used.has(e)&&t.startsWith(s)&&![...e.children].some((c)=>n(c.textContent).startsWith(s)));if(hit){used.add(hit[0]);out.push([hit[0],b]);}}return out;};
 const LIST=/^([^/]+)\/(\d+)\/(.+)$/;const lists=new Map();
-for(const b of v){const m=LIST.exec(b.field||'');if(!m||!b.dom)continue;const k=b.path+'|'+m[1];if(!lists.has(k))lists.set(k,[]);lists.get(k).push({b,i:+m[2],sub:m[3]});}
+for(const b of v){const m=LIST.exec(b.field||'');if(!m||!b.dom||b.key)continue;const k=b.path+'|'+m[1];if(!lists.has(k))lists.set(k,[]);lists.get(k).push({b,i:+m[2],sub:m[3]});}
 const plans=[];
 for(const [k,bs] of lists){const idx=[...new Set(bs.map((x)=>x.i))].sort((a,c)=>a-c);if(idx.length<2)continue;
 const subs=new Map();for(const x of bs)if(x.b.aue&&x.b.aue!=='media'&&n(x.b.sample))subs.set(x.sub,(subs.get(x.sub)||0)+1);
@@ -349,13 +352,15 @@ const want=p.perm.map((j)=>roots[p.idx.indexOf(j)]);const now=[...roots].sort((a
 if(want.every((r,x)=>r===now[x]))continue;const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,x)=>c.replaceWith(want[x]));moved=true;}
 return moved;};
 const mark=()=>{let changed=keepSite();if(reorder())changed=true;const pairs=[],lost=[];
-for(const b of v.filter((x)=>x.dom&&!skip.has(x))){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
+for(const b of v.filter((x)=>x.dom&&!skip.has(x)&&!owned(x))){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
 pairs.push(...byText(lost),...found());
 for(const [el,b] of pairs){if(!el)continue;
 const t=n(el.textContent),val=b.value==null?null:String(b.value);
 const root=el.parentElement;if(!root)continue;const has=root.getAttribute('data-content-path');if(has&&has!==b.path)continue;
 if(!has){root.setAttribute('data-content-path',b.path);changed=true;}
-if(b.aue&&b.top&&el.getAttribute('data-aue-prop')!==b.field){el.setAttribute('data-aue-prop',b.field);el.setAttribute('data-aue-type',b.aue);el.setAttribute('data-aue-label',b.label||b.field);changed=true;}
+const fld=fieldOf(b),top=b.key?fld!=null&&String(b.sub).indexOf('/')<0:b.top;
+if(b.aue&&top&&el.getAttribute('data-aue-prop')!==fld){el.setAttribute('data-aue-prop',fld);el.setAttribute('data-aue-type',b.aue);el.setAttribute('data-aue-label',b.label||fld);changed=true;}
+else if(b.key&&fld==null&&String(el.getAttribute('data-aue-prop')||'').indexOf('sections/')===0){el.removeAttribute('data-aue-prop');el.removeAttribute('data-aue-type');el.removeAttribute('data-aue-label');changed=true;}
 if(val!=null&&b.aue&&!done.has(el)){done.add(el);if(b.aue==='media'){if(el.getAttribute('src')!==val){el.setAttribute('src',val);el.removeAttribute('srcset');}}
 else if(t!==n(val.replace(/<[^>]+>/g,' '))){if(b.aue==='richtext'||/<[a-z][^>]*>/i.test(val))el.innerHTML=val;else el.textContent=val;}}}
 if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.body.append(p);setTimeout(()=>p.remove(),50);}};
@@ -375,6 +380,8 @@ if(!new RegExp('^https://[a-z0-9-]+--'+name+'--'+org+'\\.(aem\\.(page|live)|ue\\
 for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
 if(p===r.path&&el.tagName!=='IMG'&&typeof r.values[f]==='string')el.textContent=r.values[f];}
 parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}catch(x){}};addEventListener('message',liveValues);
+addEventListener('sc:draft',(e)=>{try{const x=e&&e.detail;if(!x||!x.data||!Array.isArray(x.data.sections)||!all.some((b)=>b.key&&b.path===x.path))return;
+pos.clear();x.data.sections.forEach((s,i)=>{if(s&&typeof s._key==='string')pos.set(s._key,i);});mark();}catch(err){}});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
 const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
@@ -396,10 +403,11 @@ return {hide:dom.filter((k)=>!want.has(k)),add,order:list.map((e)=>e.k),moved:no
  * Studio draft of it (the window's sc:draft event): hides a removed section, copies this page's instance of
  * a model for a new one (fields as text, images as src), puts them in the list's order when they are side
  * by side, and marks each section for SC Studio at its current index (data-content-path on the root,
- * data-aue-prop sections/<i>/<field>). MARK handles every other binding. Never throws; no named functions.
+ * data-aue-prop sections/<i>/<field>), by its own selectors (a copy: its model's template's). MARK handles
+ * every other binding, and a section whose root this doesn't find. Never throws; no named functions.
  */
 const PAGE = String.raw`(()=>{try{const d=document.getElementById('sc-page');if(!d)return;const cfg=JSON.parse(d.textContent);const path=cfg.path;
-const keys=cfg.keys||{},types=cfg.types||{},tpl=cfg.templates||{};const plan=${PAGE_PLAN};
+const keys=cfg.keys||{},types=cfg.types||{},tpl=cfg.templates||{},own=cfg.own||{};const plan=${PAGE_PLAN};
 const at=(o,p)=>String(p).split('/').reduce((n,k)=>(n==null?n:n[k]),o);
 const plain=(v)=>String(v==null?'':v).replace(/<\/?(p|div|br|li|ul|ol|h[1-6]|tr|td|blockquote)\b[^>]*>/gi,' ').replace(/<[^>]+>/g,'')
 .replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
@@ -427,7 +435,7 @@ const prev=a.after&&els.get(a.after),next=a.before&&els.get(a.before);if(prev)pr
 const rs=list.map((x)=>els.get(x.k)).filter(Boolean);const now=[...rs].sort(cmp);
 if(rs.some((r,i)=>r!==now[i])){if(rs.every((r)=>r.parentElement===rs[0].parentElement)){const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,i)=>c.replaceWith(rs[i]));}
 else console.debug('sc page: the sections are not side by side; their order is left as it is');}
-list.forEach((x,i)=>{const el=els.get(x.k);if(!el)return;const t=tpl[x.t];const clone=el.hasAttribute('data-sc-clone');
+list.forEach((x,i)=>{const el=els.get(x.k);if(!el)return;const clone=el.hasAttribute('data-sc-clone');const t=(!clone&&own[x.k])||tpl[x.t];
 el.setAttribute('data-content-path',path);unmark(el);if(!t)return;
 for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&&t.aue[f];if(!fe||!ty)continue;const v=at(x.e,f);const has=typeof v==='string'||typeof v==='number';
 if(fe.tagName==='IMG'){if(ty==='media'){if(has&&fe.getAttribute('src')!==String(v)){fe.setAttribute('src',String(v));fe.removeAttribute('srcset');}}
@@ -569,11 +577,20 @@ async function markApp(rewriter, { config, url, env, ctx, headers }) {
     return entry ? valueAt(entry, b.sub) : undefined;
   };
   const moved = reorderedEntries(bindings.filter((b) => !b.key), valueOf);
+  // a section field is marked at its section's index in the record now; a section no longer in it (or a
+  // record that didn't arrive) isn't marked, never onto another entry
+  const fieldOf = (b) => {
+    if (!b.key) return b.field;
+    const sections = data[b.path]?.sections;
+    const i = Array.isArray(sections) ? sections.findIndex((s) => s?._key === b.key) : -1;
+    return i < 0 ? null : `sections/${i}/${b.sub}`;
+  };
   for (const b of bindings) {
     const value = moved.has(b) ? undefined : valueOf(b);
     const shown = valueOf(b);
-    const top = !String(b.field).includes('/');
-    marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null, ...(b.pg ? { pg: true } : {}) });
+    const field = fieldOf(b);
+    const top = field != null && !String(b.key ? b.sub : field).includes('/');
+    marks.push({ dom: b.dom ?? b.selector, path: b.path, field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null, ...(b.key ? { key: b.key, sub: b.sub } : {}), ...(b.pg ? { pg: true } : {}) });
     // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
     // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
     // none keeps an unchanged page hydrating cleanly.

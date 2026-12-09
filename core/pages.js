@@ -16,11 +16,13 @@
  *   order          document order: a section's place is its first bound element's in the crawl (the capture
  *                  lists a page's elements in document order); without a capture, the bindings' order
  *   proposal.pages [{ route, path, keys: { _key: root selector }, types: { _key: model },
- *                    templates: { model: { key, root, fields: { pointer: selector under root }, aue: { pointer: type } } } }]
+ *                    templates: { model: { key, root, fields: { pointer: selector under root }, aue: { pointer: type } } },
+ *                    own: { _key: { fields, aue } } }]
  *                  what the front door needs to find, hide, copy and move sections; Apply never writes it.
  *                  types lists every section in order; keys only those with a root: the crawl's section around
  *                  its fields, else their common ancestor, as long as no other record's field is inside it (a
- *                  section without one is left as it is by the front door).
+ *                  section without one is left as it is by the front door). own: each such section's fields
+ *                  under its root (marked by these); templates: its model's first, which a new one copies.
  */
 import { isEntity } from './consolidate.js';
 import { index, unusedName } from './merge-models.js';
@@ -30,15 +32,29 @@ import { propertyFor } from './schema-map.js';
 const PAGE = 'page';
 const OWN = ['title', 'route', 'sections'];
 
-/** The page record of a route: "/" → <root>/pages/home, "/blog/a-post" → <root>/pages/blog-a-post (templates/sc.ts pagePath). */
-export const pagePath = (root, route) => `${root}/pages/${route === '/' ? 'home' : slugify(route)}`;
-
-/** A short id from a record's path that stays the same from run to run: "s" and 7 base-36 characters. */
-function sectionKey(text) {
+/** A short id from a text that stays the same from run to run: 7 base-36 characters (templates/sc.ts has the same). */
+function hash7(text) {
   let h = 0x811c9dc5;
   for (const c of String(text)) h = Math.imul(h ^ c.codePointAt(0), 0x01000193) >>> 0;
-  return `s${h.toString(36).padStart(7, '0')}`;
+  return h.toString(36).padStart(7, '0');
 }
+
+/**
+ * The page record of a route, one per route (templates/sc.ts pagePath is the same): "/" → <root>/pages/home,
+ * "/pricing" → pricing, "/blog/a-post" → blog--a-post; a route that doesn't read back from its name like that
+ * (capitals, other characters, "/home", longer than 60) gets its hash: "/Blog/Post" → blog--post-<hash>.
+ */
+export function pagePath(root, route) {
+  const r = String(route).replace(/\/+$/, '') || '/';
+  if (r === '/') return `${root}/pages/home`;
+  const steps = r.split('/').slice(1);
+  const name = steps.map((s) => slugify(s, Infinity)).join('--');
+  const plain = r !== '/home' && name.length <= 60 && steps.every((s) => s === slugify(s, Infinity));
+  return `${root}/pages/${plain ? name : `${name.slice(0, 52).replace(/-+$/, '')}-${hash7(r)}`}`;
+}
+
+/** A section's key: "s" and the hash of its record's path. */
+const sectionKey = (text) => `s${hash7(text)}`;
 
 /** The selectors' common ancestor: the longest run of " > " steps they all start with, or null. */
 function commonRoot(selectors) {
@@ -108,21 +124,22 @@ function rootOf(p, r, route, ctx) {
 
 /** Where the front door finds a page's sections, and how to copy one of each model: an entry of proposal.pages. */
 function frontdoorPage(p, route, path, entries, ctx) {
-  const page = { route, path, keys: {}, types: {}, templates: {} };
+  const page = { route, path, keys: {}, types: {}, templates: {}, own: {} };
   for (const { r, key } of entries) {
     // every section is in types (in order: its index), only those with a root in keys
     page.types[key] = r.model;
     const root = rootOf(p, r, route, ctx);
     if (!root) continue;
     page.keys[key] = root;
-    if (page.templates[r.model]) continue;
     const fields = {};
     const aue = {};
     for (const b of ctx.bindings.get(r.path).filter((x) => x.route === route && inside(x.selector, root) && !(x.field in fields))) {
       fields[b.field] = b.selector === root ? '' : b.selector.slice(root.length + 3);
       aue[b.field] = b.aue ?? null;
     }
-    page.templates[r.model] = { key, root, fields, aue };
+    // its own selectors mark it; the model's first section is the template a new one is copied from
+    page.own[key] = { fields, aue };
+    page.templates[r.model] ??= { key, root, fields, aue };
   }
   return page;
 }
@@ -205,8 +222,9 @@ function build(p, ctx, byRoute, changes) {
   const taken = new Set(p.records.filter((r) => r.model !== PAGE).map((r) => r.path));
   for (const route of routes) {
     const own = p.records.find((r) => r.model === PAGE && ctx.routes.get(r.path)?.has(route));
-    let path = own?.path ?? pagePath(p.site.root, route);
-    for (let i = 2; taken.has(path); i += 1) path = `${pagePath(p.site.root, route)}-${i}`;
+    // getPage (templates/sc.ts) reads this path from the route alone: no suffix to dodge another record
+    const path = pagePath(p.site.root, route);
+    if (taken.has(path)) { changes.push(`${route}: ${path} is another model's record; no page record for this page`); continue; }
     taken.add(path);
     const keys = new Set();
     const entries = (byRoute.get(route) ?? []).map((r, i) => {

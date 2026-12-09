@@ -199,6 +199,25 @@ test('page script: rich text the page already shows keeps its markup; an author\
   assert.equal(p.textContent, 'Read the manual.');
 });
 
+test('page script: a section is marked by its own selectors; a copy by its model\'s template', async () => {
+  const src = await script();
+  const templates = {
+    hero: { key: 'sA', root: 'main > section.hero', fields: { title: 'div.hero-copy > h1' }, aue: { title: 'text' } },
+    faq: { key: 'sB', root: 'main > section.faq', fields: { title: 'h3' }, aue: { title: 'text' } },
+  };
+  const own = { sB: { fields: { title: 'h2', guide: 'p > a' }, aue: { title: 'text', guide: 'text' } } };
+  const faq = { _type: 'faq', _key: 'sB', title: 'Questions', guide: 'our guide' };
+  const page = homePage({ sections: [published[0], faq], config: { templates, own } });
+  page.run(src);
+  assert.deepEqual(marks(page.faq), [['sections/1/title', 'Questions'], ['sections/1/guide', 'our guide']], 'its own selectors, not its template\'s');
+  assert.deepEqual(marks(page.hero), [['sections/0/title', 'Built for the long haul']], 'no own entry: its template');
+  page.draft('/r/pages/home', [faq, { _type: 'faq', _key: 'sN', title: 'More' }]);
+  const copy = page.main.children.find((c) => c.getAttribute('data-sc-key') === 'sN');
+  assert.ok(copy, 'a copy of this page\'s FAQ');
+  assert.deepEqual(marks(copy), [], 'a copy uses its model\'s template (h3: nothing here), never another section\'s selectors');
+  assert.deepEqual(marks(page.faq), [['sections/0/title', 'Questions'], ['sections/0/guide', 'our guide']]);
+});
+
 test('page script: a section with no element of its own keeps its index, and is never copied', async () => {
   const src = await script();
   const config = { types: { sA: 'hero', sR: 'hero', sB: 'faq' } };
@@ -265,10 +284,14 @@ test('edge: a page\'s section values go to their section by key (an author\'s re
   assert.match(html, /<script src="\/\.sc-frontdoor\/page\.js\?v=[a-z0-9]+"><\/script>/);
   const marks = JSON.parse(/id="sc-frontdoor"[^>]*>(.*?)<\/script>/.exec(html)[1]);
   assert.ok(marks.every((m) => m.pg === true), 'MARK is told these are the page script\'s');
+  assert.deepEqual(marks.map((m) => [m.key, m.sub, m.field, m.top]), [['sA', 'title', 'sections/1/title', true], ['sB', 'title', 'sections/0/title', true]],
+    'each at its section\'s current index (MARK marks it when the page script can\'t)');
 
   const removed = edge(pageConfig, { '/r/pages/home': { sections: [{ _type: 'faq', _key: 'sB', title: 'Ask us anything' }] } });
   await removed.go('/');
   assert.deepEqual(removed.set, [['main > section.faq > h2', 'Ask us anything']], 'a removed section\'s element keeps the app\'s text (the script hides it)');
+  const gone = JSON.parse(/id="sc-frontdoor"[^>]*>(.*?)<\/script>/.exec(removed.appended.join(''))[1]).find((m) => m.key === 'sA');
+  assert.deepEqual([gone.field, gone.top], [null, false], 'a section no longer in the record is never marked onto another entry');
 });
 
 test('edge: a route without a page gets no page script', async () => {
@@ -277,29 +300,54 @@ test('edge: a route without a page gets no page script', async () => {
   assert.doesNotMatch(fd.appended.join(''), /page\.js|sc-page/);
 });
 
-test('MARK leaves the page script\'s bindings alone, but counts them in its coverage beacon', async () => {
+/** MARK run on a page of the given marks: each binding's element (by dom) under a parent; `tagged` section roots exist. */
+async function markRun(v, { tagged = [] } = {}) {
   const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
-  const touched = [];
-  const parent = { getAttribute: () => null, setAttribute: (a, v) => touched.push([a, v]) };
-  const el = { textContent: 'Questions', parentElement: parent, getAttribute: () => null, setAttribute: (a) => touched.push([a]), children: [] };
-  const v = [
-    { dom: 'h2.q', path: '/r/pages/home', field: 'sections/1/title', pg: true, top: false, aue: 'text', sample: 'Questions', value: 'Questions' },
-    { dom: 'h1.t', path: '/r/promo', field: 'label', top: true, aue: 'text', sample: 'Sale', value: null },
-  ];
+  const attrs = () => { const a = new Map(); return { getAttribute: (k) => a.get(k) ?? null, setAttribute: (k, x) => a.set(k, String(x)), removeAttribute: (k) => a.delete(k) }; };
+  const els = Object.fromEntries(v.map((b) => [b.dom, { ...attrs(), textContent: b.sample, parentElement: attrs(), children: [] }]));
+  const listeners = {};
   const beacons = [];
   const timers = [];
   const g = {
     document: {
       getElementById: () => ({ textContent: JSON.stringify(v), dataset: { site: 'a/b', route: '/' } }),
-      querySelector: (s) => (s === 'h2.q' ? el : null), querySelectorAll: () => [],
+      querySelector: (s) => els[s] ?? (tagged.some((k) => s === `[data-sc-key="${k}"]`) ? {} : null), querySelectorAll: () => [],
       createElement: () => ({ remove() {} }), head: { append() {} }, body: { querySelectorAll: () => [], append() {} }, documentElement: {},
     },
     location: { pathname: '/', hash: '' }, navigator: { sendBeacon: (u, b) => beacons.push(JSON.parse(b)) },
-    addEventListener() {}, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; }, clearTimeout() {},
+    addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; }, clearTimeout() {},
     MutationObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s) => s },
   };
   new Function(...Object.keys(g), src)(...Object.values(g));
-  assert.deepEqual(touched, [], 'MARK marks none of the page\'s sections');
-  timers.filter(([, ms]) => ms === 15000).forEach(([fn]) => fn());
-  assert.equal(beacons[0].n, 2, 'the beacon counts every binding the page was served with');
+  const prop = (dom) => els[dom].getAttribute('data-aue-prop');
+  return { prop, listeners, beacons, timers };
+}
+
+const markV = [
+  { dom: 'h2.q', path: '/r/pages/home', field: 'sections/1/title', key: 'sB', sub: 'title', pg: true, top: true, aue: 'text', sample: 'Questions', value: 'Questions' },
+  { dom: 'p.r', path: '/r/pages/home', field: 'sections/0/text', key: 'sR', sub: 'text', top: true, aue: 'text', sample: 'Elsewhere', value: null },
+  { dom: 'h1.t', path: '/r/promo', field: 'label', top: true, aue: 'text', sample: 'Sale', value: null },
+];
+
+test('MARK leaves a section the page script found alone, but counts it in its coverage beacon', async () => {
+  const m = await markRun(markV, { tagged: ['sB'] });
+  assert.equal(m.prop('h2.q'), null, 'the page script marks it');
+  assert.equal(m.prop('p.r'), 'sections/0/text', 'a section with no element of its own: MARK marks it, at its index');
+  assert.equal(m.prop('h1.t'), 'label');
+  m.timers.filter(([, ms]) => ms === 15000).forEach(([fn]) => fn());
+  assert.equal(m.beacons[0].n, 3, 'the beacon counts every binding the page was served with');
+});
+
+test('MARK marks a page binding whose section the page script couldn\'t find, and follows drafts to its current index', async () => {
+  const m = await markRun(markV);
+  assert.equal(m.prop('h2.q'), 'sections/1/title', 'no root found: MARK marks it so it stays editable');
+  m.listeners['sc:draft']({ detail: { path: '/r/pages/home', data: { sections: [{ _key: 'sB' }, { _key: 'sX' }, { _key: 'sR' }] } } });
+  assert.equal(m.prop('p.r'), 'sections/2/text', 'moved by a draft: marked at its new index');
+  assert.equal(m.prop('h2.q'), 'sections/0/title');
+  m.listeners['sc:draft']({ detail: { path: '/r/other', data: { sections: [] } } });
+  assert.equal(m.prop('p.r'), 'sections/2/text', 'another record\'s draft changes nothing');
+  m.listeners['sc:draft']({ detail: { path: '/r/pages/home', data: { sections: [{ _key: 'sB' }] } } });
+  assert.equal(m.prop('p.r'), null, 'removed from the list: no longer marked (never onto another entry)');
+  assert.equal(m.prop('h1.t'), 'label', 'other records are as they were');
+  for (const bad of [{}, { detail: null }, { detail: { path: '/r/pages/home', data: { sections: 'x' } } }]) assert.doesNotThrow(() => m.listeners['sc:draft'](bad));
 });
