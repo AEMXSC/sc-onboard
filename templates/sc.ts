@@ -65,15 +65,29 @@ export async function listRecords<T = Record<string, unknown>>(model: string, fo
   return records.filter((r): r is ScRecord<T> => r !== null);
 }
 
-// Pages built from sections (SC Onboard's page assembly): one record per route at <root>/pages/<slug>,
+// Pages built from sections (SC Onboard's page assembly): one record per route at <root>/pages/<name>,
 // data { title, route, sections: [{ _type, _key, ...fields }] }.
 
-/** A route's page record: "/" → <root>/pages/home, "/blog/a-post" → <root>/pages/blog-a-post. */
+const slug = (text: string): string => text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'item';
+
+function hash7(text: string): string {
+  let h = 0x811c9dc5;
+  for (const c of text) h = Math.imul(h ^ (c.codePointAt(0) ?? 0), 0x01000193) >>> 0;
+  return h.toString(36).padStart(7, '0');
+}
+
+/**
+ * A route's page record (SC Onboard's core/pages.js pagePath, the same): "/" → <root>/pages/home, "/pricing" →
+ * pricing, "/blog/a-post" → blog--a-post; any other route gets its hash: "/Blog/Post" → blog--post-<hash>.
+ */
 export function pagePath(route: string): string {
-  const slug = route.replace(/\/+$/, '') === '' ? 'home'
-    : (route.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'item');
-  return `${SC_ROOT}/pages/${slug}`;
+  const r = route.replace(/\/+$/, '') || '/';
+  if (r === '/') return `${SC_ROOT}/pages/home`;
+  const steps = r.split('/').slice(1);
+  const name = steps.map(slug).join('--');
+  const plain = r !== '/home' && name.length <= 60 && steps.every((s) => s === slug(s));
+  return `${SC_ROOT}/pages/${plain ? name : `${name.slice(0, 52).replace(/-+$/, '')}-${hash7(r)}`}`;
 }
 
 const RECORD_PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;

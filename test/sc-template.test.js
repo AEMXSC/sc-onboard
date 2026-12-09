@@ -23,9 +23,10 @@ function ew(records, { fail = [] } = {}) {
 
 test('pagePath: the page record SC Onboard writes for a route', async () => {
   const { pagePath } = await import('../core/pages.js');
-  for (const route of ['/', '/blog/Fence-Repair_Checklist/', '/café/menu', '/a/b/c']) assert.equal(sc.pagePath(route), pagePath('/acme', route), route);
+  const routes = ['/', '/home', '/blog/Fence-Repair_Checklist/', '/café/menu', '/a/b/c', '/a-b', '/a/b', '/a--b', `/docs/${'x'.repeat(70)}/one`, `/docs/${'x'.repeat(70)}/two`];
+  for (const route of routes) assert.equal(sc.pagePath(route), pagePath('/acme', route), route);
   assert.equal(sc.pagePath('/'), '/acme/pages/home');
-  assert.equal(sc.pagePath('/blog/Fence-Repair_Checklist/'), '/acme/pages/blog-fence-repair-checklist');
+  assert.equal(sc.pagePath('/blog/fence-repair-checklist/'), '/acme/pages/blog--fence-repair-checklist');
 });
 
 test('getPage: the page record with its references resolved two levels deep, in parallel, each fetched once', async () => {

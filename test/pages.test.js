@@ -64,7 +64,7 @@ test('assemblePages (test app): one page record per bound route, its sections in
   assert.deepEqual(pages.map((r) => r.data.route).sort(), [...routes].sort(), 'one page record per bound route');
   for (const r of pages) assert.equal(r.path, pagePath('/ridgeline', r.data.route));
   assert.equal(pagePath('/ridgeline', '/'), '/ridgeline/pages/home');
-  assert.equal(pagePath('/ridgeline', '/blog/fence-repair-checklist'), '/ridgeline/pages/blog-fence-repair-checklist');
+  assert.equal(pagePath('/ridgeline', '/blog/fence-repair-checklist'), '/ridgeline/pages/blog--fence-repair-checklist');
 
   const home = p.records.find((r) => r.path === '/ridgeline/pages/home');
   assert.deepEqual(home.data.sections.map((s) => s._type), ['hero', 'faq'], 'the hero, then the FAQ, as on the page');
@@ -102,6 +102,17 @@ test('assemblePages (test app): one page record per bound route, its sections in
   }
 });
 
+test('pagePath: one record per route, never shared; readable when the route is plain', () => {
+  const routes = ['/', '/home', '/a-b', '/a/b', '/A/b', '/a--b', '/pricing', '/blog/a-post', '/café',
+    `/docs/${'x'.repeat(70)}/one`, `/docs/${'x'.repeat(70)}/two`];
+  const paths = routes.map((r) => pagePath('/r', r));
+  assert.equal(new Set(paths).size, routes.length, paths.join('\n'));
+  assert.ok(paths.every((x) => /^\/r\/pages\/[a-z0-9][a-z0-9-]*$/.test(x) && x.length <= '/r/pages/'.length + 60), paths.join('\n'));
+  assert.equal(pagePath('/r', '/pricing'), '/r/pages/pricing');
+  assert.equal(pagePath('/r', '/blog/a-post'), '/r/pages/blog--a-post');
+  assert.equal(pagePath('/r', '/blog/a-post/'), '/r/pages/blog--a-post', 'a trailing slash is the same route');
+});
+
 test('assemblePages: the front door\'s config gets each page\'s section roots and templates; Apply never writes them', () => {
   const capture = testbed();
   const { proposal: p } = assemblePages(consolidate(importDom(capture, site)).proposal, { capture });
@@ -117,8 +128,12 @@ test('assemblePages: the front door\'s config gets each page\'s section roots an
   assert.equal(home.templates.hero.fields.image, 'img');
   assert.equal(home.templates.faq.fields['items/1/question'], 'details:nth-of-type(2) > summary');
 
+  // each section's own selectors (a second section of a model may be built differently from its template)
+  assert.deepEqual(home.own[hero._key], { fields: home.templates.hero.fields, aue: home.templates.hero.aue });
+  assert.deepEqual(Object.keys(home.own), Object.keys(home.keys));
+
   const config = frontdoorConfig(p, { origin: 'http://localhost:3200' });
-  assert.deepEqual(config.pages['/'], { path: home.path, keys: home.keys, types: home.types, templates: home.templates });
+  assert.deepEqual(config.pages['/'], { path: home.path, keys: home.keys, types: home.types, templates: home.templates, own: home.own });
   const title = config.routes['/'].find((b) => b.path === home.path && b.field === 'sections/0/title');
   assert.equal(title.key, hero._key);
   assert.equal(title.sub, 'title');
@@ -243,6 +258,19 @@ test('assemblePages (mux.com crawl, when present): valid, document order, every 
   assertReachable(before, p);
   frontdoorConfig(p, {});
   planApply(p, { assets: 'keep' });
+  // every field of a section with a root is found under its own root, by its own selector
+  for (const page of p.pages) {
+    for (const [key, root] of Object.entries(page.keys)) {
+      const i = p.records.find((r) => r.path === page.path).data.sections.findIndex((s) => s._key === key);
+      const rel = new Map();
+      for (const b of p.bindings.filter((x) => x.path === page.path && x.route === page.route && x.field.startsWith(`sections/${i}/`) && (x.selector === root || x.selector.startsWith(`${root} > `)))) {
+        const sub = b.field.slice(`sections/${i}/`.length);
+        rel.set(sub, [...(rel.get(sub) ?? []), b.selector === root ? '' : b.selector.slice(root.length + 3)]);
+      }
+      assert.deepEqual(Object.keys(page.own[key].fields).sort(), [...rel.keys()].sort(), `${page.route} ${key}`);
+      for (const [sub, sels] of rel) assert.ok(sels.includes(page.own[key].fields[sub]), `${page.route} ${key} ${sub}`);
+    }
+  }
   const pages = p.records.filter((r) => r.model === 'page');
   const embedded = pages.reduce((n, r) => n + r.data.sections.length, 0);
   const kept = approved(p).records.filter((r) => r.model !== 'page').length;
