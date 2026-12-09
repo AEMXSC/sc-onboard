@@ -659,3 +659,29 @@ test('MARK: #sc-only=<path> shows that record alone (everything around it hidden
   assert.equal(main.style.display, undefined, 'its containers stay');
   assert.deepEqual(posted.at(-1), [{ scRecordHeight: 640 }, '*']);
 });
+
+test('MARK: the layout view\'s current values replace the record\'s text at once, as text, only from the site\'s own pages', async () => {
+  const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
+  const listeners = {};
+  const posted = [];
+  const root = { getAttribute: (a) => (a === 'data-content-path' ? '/r/hero' : null) };
+  const title = { textContent: 'Old title', parentElement: root, getAttribute: (a) => (a === 'data-aue-prop' ? 'title' : null) };
+  const g = {
+    document: {
+      getElementById: () => ({ textContent: '[]', dataset: { site: 'aemxsc/onboard-x', route: '/' } }),
+      querySelector: () => null, querySelectorAll: (s) => (s === '[data-aue-prop]' ? [title] : []),
+      createElement: () => ({ remove() {} }), head: { append() {} }, body: { querySelectorAll: () => [], append() {} }, documentElement: { scrollHeight: 300 },
+    },
+    location: { pathname: '/', hash: '' }, parent: { postMessage: (m) => posted.push(m) },
+    navigator: {}, addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: () => 0, clearTimeout() {},
+    MutationObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s) => s },
+  };
+  new Function(...Object.keys(g), src)(...Object.values(g));
+  const send = (origin, values) => listeners.message({ origin, data: { scRecordValues: { path: '/r/hero', values } } });
+  send('https://evil--onboard-y--aemxsc.aem.page', { title: 'Hacked' });
+  assert.equal(title.textContent, 'Old title', 'another site\'s page is ignored');
+  send('https://main--onboard-x--aemxsc.aem.page', { title: '<b>New</b> title!!' });
+  assert.equal(title.textContent, '<b>New</b> title!!', 'set as text, never as HTML');
+  send('https://da-form--onboard-x--aemxsc.ue.da.live', { title: 'Again' });
+  assert.equal(title.textContent, 'Again');
+});
