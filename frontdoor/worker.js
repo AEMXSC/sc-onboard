@@ -513,7 +513,7 @@ const show=(root)=>{try{const k=root&&!root.hasAttribute('data-sc-hidden')&&root
 cur=root;if(!ui){ui=css(document.createElement('div'),{position:'fixed',zIndex:'2147483646',pointerEvents:'none',border:'2px solid #3b63fb',borderRadius:'4px',boxSizing:'border-box'});ui.setAttribute('data-sc-ui','');document.body.append(ui);}
 const full=/--ew-headless--/.test(editor),n=order.length,name=nameOf(root.getAttribute('data-sc-type')||types[k]||(last[i]&&last[i]._type));
 const bar=css(document.createElement('div'),{position:'absolute',top:'-28px',left:'-2px',display:'flex',alignItems:'center',gap:'1px',pointerEvents:'auto',background:'#3b63fb',borderRadius:'6px 6px 6px 0',padding:'1px 3px',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});
-bar.append(btn(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),btn('↑','Move up',()=>post({type:'structured-content-action',action:'move',from:i,to:i-1}),i===0),
+bar.append(css(btn('⠿','Drag to move',()=>{drag={from:i};}),{cursor:'grab'}),btn(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),btn('↑','Move up',()=>post({type:'structured-content-action',action:'move',from:i,to:i-1}),i===0),
 btn('↓','Move down',()=>post({type:'structured-content-action',action:'move',from:i,to:i+1}),i===n-1));
 if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})));
 bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:'remove',from:i})));ui.textContent='';ui.append(bar);
@@ -525,6 +525,29 @@ let pend=0;
 document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t||!t.closest)return;clearTimeout(pend);if(t.closest('[data-sc-ui]'))return;
 const root=t.closest('[data-sc-key]');if(root===cur)return;if(!cur){show(root);return;}pend=setTimeout(()=>show(root),180);}catch(x){}});
 addEventListener('scroll',()=>{if(cur&&ui)place();},{passive:true,capture:true});addEventListener('resize',()=>{if(cur&&ui)place();});
+// right-click a block (EW Headless): its actions in a menu at the pointer
+let menu=null;
+const shut=()=>{try{if(menu){menu.remove();menu=null;}}catch(e){}};
+const item=(text,aria,fn,disabled)=>{const b=css(btn(text,aria,()=>{shut();fn();},disabled),{display:'block',width:'100%',boxSizing:'border-box',padding:'2px 10px',textAlign:'left'});b.setAttribute('role','menuitem');return b;};
+document.addEventListener('contextmenu',(e)=>{try{shut();const t=e.target;if(!/--ew-headless--/.test(editor||'')||!t||!t.closest||t.closest('[data-sc-ui]'))return;const root=t.closest('[data-sc-key]');
+const k=root&&!root.hasAttribute('data-sc-hidden')&&root.getAttribute('data-sc-key');const i=k?order.indexOf(k):-1;if(i<0)return;e.preventDefault();
+const n=order.length,name=nameOf(root.getAttribute('data-sc-type')||types[k]||(last[i]&&last[i]._type)),act=(a,o)=>()=>post(Object.assign({type:'structured-content-action',action:a},o));
+menu=css(document.createElement('div'),{position:'fixed',left:Math.min(e.clientX,(window.innerWidth||1e5)-190)+'px',top:Math.min(e.clientY,(window.innerHeight||1e5)-230)+'px',zIndex:'2147483647',background:'#3b63fb',borderRadius:'6px',padding:'4px',minWidth:'180px',boxShadow:'0 4px 16px rgb(0 0 0 / 25%)'});
+menu.setAttribute('role','menu');menu.setAttribute('data-sc-ui','');
+menu.append(item(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),item('↑  Move up','Move up',act('move',{from:i,to:i-1}),i===0),item('↓  Move down','Move down',act('move',{from:i,to:i+1}),i===n-1),
+item('⧉  Duplicate','Duplicate',act('duplicate',{from:i})),item('◌  Hide','Hide',act('hide',{from:i})),item('+  Add a block above','Add a block above',act('insert',{to:i})),
+item('+  Add a block below','Add a block below',act('insert',{to:i+1})),item('✕  Delete','Delete',act('remove',{from:i})));document.body.append(menu);}catch(x){}});
+// drag a block by its toolbar's handle: a line shows where it lands
+let drag=null,line=null;
+const gap=(y)=>{let g=0,at=null;order.forEach((k,i)=>{const el=typeof k==='string'?tagged(k):null;if(!el||el.hasAttribute('data-sc-hidden'))return;const r=el.getBoundingClientRect();
+if(!at)at={r,top:true};if(y>r.top+r.height/2){g=i+1;at={r,top:false};}});return {g,at};};
+const drop=()=>{drag=null;if(line)line.style.display='none';};
+document.addEventListener('pointermove',(e)=>{try{if(!drag)return;const {at}=gap(e.clientY);if(!at)return;
+if(!line){line=css(document.createElement('div'),{position:'fixed',height:'4px',background:'#3b63fb',borderRadius:'2px',zIndex:'2147483647',pointerEvents:'none'});line.setAttribute('data-sc-ui','');line.setAttribute('data-sc-drop','');document.body.append(line);}
+css(line,{display:'',left:at.r.left+'px',width:at.r.width+'px',top:((at.top?at.r.top:at.r.bottom)-2)+'px'});}catch(x){}});
+document.addEventListener('pointerup',(e)=>{try{if(!drag)return;const from=drag.from,{g}=gap(e.clientY);drop();const to=g>from?g-1:g;if(to!==from)post({type:'structured-content-action',action:'move',from,to});}catch(x){}});
+document.addEventListener('pointerdown',(e)=>{try{if(menu&&!(e.target&&menu.contains(e.target)))shut();}catch(x){}});
+document.addEventListener('keydown',(e)=>{try{if(e.key==='Escape'){shut();drop();}}catch(x){}});
 addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;empty();offer();
 if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
 // an editor whose form wasn't ready at the first hello: ask again for its draft (it turns the toolbar on)
