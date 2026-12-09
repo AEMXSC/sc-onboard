@@ -727,3 +727,67 @@ test('page script: tells the editor which blocks it can show (one is on the page
   page.draft('/r/pages/home', published);
   assert.deepEqual(offers(), [[{ type: 'structured-content-blocks', path: '/r/pages/home', pointer: '/data/sections', types: ['faq', 'hero'] }, ew]]);
 });
+
+/* ---- personalize a block (core/personalize.js): the edge picks the variant, the page script follows drafts ---- */
+const varied = [
+  { _type: 'hero', _key: 'sA', title: 'Built for the long haul', _variants: [{ audience: 'returning', title: 'Welcome back' }, { audience: 'search', title: 'Found us?' }] },
+  { _type: 'faq', _key: 'sB', title: 'Questions' },
+];
+
+test('edge: the variant for the visitor\'s audience is in the HTML and in the page record it embeds (no flicker); returning visitors get a cookie', async () => {
+  const fd = edge(pageConfig, { '/r/pages/home': { sections: varied } });
+  const res = await fd.go('/?audience=returning');
+  assert.deepEqual(fd.set[0], ['main > section.hero > h1', 'Welcome back']);
+  const embedded = JSON.parse(/id="sc-page"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.deepEqual(embedded.audience, ['returning']);
+  assert.equal(embedded.sections[0].title, 'Welcome back');
+  assert.ok(embedded.sections.every((s) => !('_variants' in s)), 'other audiences\' variants stay at the edge');
+  const marks = JSON.parse(/id="sc-frontdoor"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.equal(marks.find((m) => m.key === 'sA').value, 'Welcome back', 'MARK finds the variant\'s text');
+  assert.match(res.headers.get('Set-Cookie') ?? '', /^sc_visit=1;/, 'a first visit to a page with variants: returning next time');
+
+  const nobody = edge(pageConfig, { '/r/pages/home': { sections: varied } });
+  await nobody.go('/?audience=none');
+  assert.equal(nobody.set.find(([s]) => s === 'main > section.hero > h1'), undefined, 'the block\'s own text: the app\'s, untouched');
+
+  const own = edge({ ...pageConfig, audiences: [{ id: 'devs', title: 'Developers', rule: 'query:ref=gh' }] }, { '/r/pages/home': { sections: [{ ...varied[0], _variants: [{ audience: 'devs', title: 'Hello, developer' }] }, varied[1]] } });
+  const r2 = await own.go('/?ref=gh');
+  assert.deepEqual(own.set[0], ['main > section.hero > h1', 'Hello, developer'], 'the site\'s own audiences, from the front door config');
+  assert.equal(r2.headers.get('Set-Cookie'), null, 'no audience of this site reads the visit cookie');
+});
+
+test('page script: a draft shows the variant of the audience the editor previews (else the edge\'s); the block\'s own when none', async () => {
+  const src = await script();
+  const page = homePage({ sections: published, config: { audience: ['returning'] } });
+  page.run(src);
+  page.draft('/r/pages/home', varied);
+  assert.deepEqual(marks(page.hero), [['sections/0/image', ''], ['sections/0/title', 'Welcome back']], 'SC Studio\'s draft: the edge\'s audience');
+  const draft = (audience) => page.listeners['sc:draft']({ detail: { path: '/r/pages/home', data: { sections: varied }, audience } });
+  draft('search');
+  assert.equal(page.hero.children[1].children[0].textContent, 'Found us?');
+  draft(null);
+  assert.equal(page.hero.children[1].children[0].textContent, 'Built for the long haul', 'Everyone: the block as it is');
+  draft(['mobile', 'returning']);
+  assert.equal(page.hero.children[1].children[0].textContent, 'Welcome back');
+  assert.deepEqual(page.debug, []);
+});
+
+test('block toolbar: Personalize asks EW Headless for a variant of the block; SC Studio has none', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  hover(page, page.faq.children[0]);
+  assert.equal(button(page, 'Personalize'), undefined);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  hover(page, page.hero.children[0]);
+  assert.deepEqual(press(page, 'Personalize'), [{ type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'personalize', from: 0 }, ew]);
+});
+
+test('MARK passes the audience an editor previews on with its draft', async () => {
+  const m = await markRun(markV);
+  const draft = { type: 'structured-content', org: 'a', site: 'b', path: '/r/pages/home', data: { sections: [] }, audience: 'returning' };
+  m.listeners.message({ origin: 'https://main--ew-headless--aemxsc.preview.da.live', source: m.parent, data: draft });
+  assert.equal(m.dispatched[0].detail.audience, 'returning');
+});

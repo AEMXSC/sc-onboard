@@ -25,8 +25,13 @@
  *   - on a page built from sections (config.pages[route], from page assembly), adds the page record and
  *     the page script (/.sc-frontdoor/page.js), which shows the record's sections in its order and follows
  *     SC Studio's drafts of it (Compose: add, remove, reorder) without a change to the app
+ *   - personalizes a page's blocks (core/personalize.js): each section is its variant for the visitor's
+ *     audiences (rules on the request; ?audience=<id> for demos) before its values go into the HTML, so
+ *     there is no flicker; the page script picks the same way on each draft, for the audience the editor previews
  * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable?, pages? }.
  */
+import { audiencesOf, pickVariant, visitCookie } from '../core/personalize.js';
+
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
 const RECORDS_MS = 300;
 // preview is the author's view in SC Studio: never cached, so its records always come from EW, and
@@ -389,7 +394,7 @@ const studioDraft=(e)=>{try{const x=e.data;if(!x||x.type!=='structured-content'|
 if(!/^https:\/\/[a-z0-9-]+--(sc-studio|ew-headless)--aemxsc\.(preview\.da\.live|aem\.(page|live))$/.test(e.origin||'')||x.org+'/'+x.site!==site)return;
 for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
 if(p!==x.path||f.indexOf('/')>=0||el.tagName==='IMG'||typeof x.data[f]!=='string')continue;const t=x.data[f].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();if(n(el.textContent)!==n(t))el.textContent=t;}
-dispatchEvent(new CustomEvent('sc:draft',{detail:{path:x.path,data:x.data}}));}catch(err){}};
+dispatchEvent(new CustomEvent('sc:draft',{detail:{path:x.path,data:x.data,audience:x.audience}}));}catch(err){}};
 addEventListener('message',(e)=>{liveValues(e);studioDraft(e);});
 try{if(parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}
 addEventListener('sc:draft',(e)=>{try{const x=e&&e.detail;if(!x||!x.data||!Array.isArray(x.data.sections)||!all.some((b)=>b.key&&b.path===x.path))return;
@@ -408,6 +413,8 @@ export const PAGE_PLAN = String.raw`(dom,list)=>{const has=new Set(dom),want=new
 list.forEach((e,i)=>{if(!has.has(e.k))add.push({k:e.k,t:e.t,after:i?list[i-1].k:null,before:i<list.length-1?list[i+1].k:null});});
 const now=dom.filter((k)=>want.has(k)),then=list.map((e)=>e.k).filter((k)=>has.has(k));
 return {hide:dom.filter((k)=>!want.has(k)),add,order:list.map((e)=>e.k),moved:now.some((k,i)=>k!==then[i])};}`;
+// the page script picks a block's variant as the edge does: the same function, as text
+const PICK = pickVariant.toString();
 
 /**
  * In the browser, on a page with a page record (config.pages[route]): makes its section roots show the
@@ -423,6 +430,8 @@ return {hide:dom.filter((k)=>!want.has(k)),add,order:list.map((e)=>e.k),moved:no
  */
 const PAGE = String.raw`(()=>{try{const d=document.getElementById('sc-page');if(!d)return;const cfg=JSON.parse(d.textContent);const path=cfg.path;
 const keys=cfg.keys||{},types=cfg.types||{},tpl=cfg.templates||{},own=cfg.own||{};const plan=${PAGE_PLAN};
+// personalize: each block as the audience sees it (the edge's, or the one the editor previews)
+const pick=${PICK};let aud=cfg.audience==null?null:cfg.audience;
 const at=(o,p)=>String(p).split('/').reduce((n,k)=>(n==null?n:n[k]),o);
 const plain=(v)=>String(v==null?'':v).replace(/<\/?(p|div|br|li|ul|ol|h[1-6]|tr|td|blockquote)\b[^>]*>/gi,' ').replace(/<[^>]+>/g,'')
 .replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
@@ -454,7 +463,7 @@ fe.setAttribute('data-aue-prop','sections/'+i+'/'+f);fe.setAttribute('data-aue-t
 const find=()=>{const els=new Map();for(const k of Object.keys(types)){let el=tagged(k);if(!el&&keys[k]){el=q(keys[k]);if(el&&el.getAttribute('data-sc-key'))el=null;if(el)el.setAttribute('data-sc-key',k);}if(el)els.set(k,el);}
 for(const k of Object.keys(types)){if(els.has(k))continue;const el=loose(k);if(el){el.setAttribute('data-sc-key',k);el.setAttribute('data-sc-loose','');els.set(k,el);}}
 for(const el of document.querySelectorAll('[data-sc-clone]'))els.set(el.getAttribute('data-sc-key'),el);return els;};
-const apply=(sections)=>{if(!Array.isArray(sections))return;const seen=new Set();
+const apply=(raw)=>{if(!Array.isArray(raw))return;const sections=raw.map((e)=>pick(e,aud)),seen=new Set();
 const list=sections.map((e,i)=>{let k=e&&typeof e._key==='string'&&e._key?e._key:'sc-new-'+i;if(seen.has(k))k=k+'~'+i;seen.add(k);
 return {k,t:(e&&e._type)||types[k]||null,e:e&&typeof e==='object'?e:{}};});order=list.map((x)=>x.k);
 const els=find();
@@ -519,7 +528,7 @@ const full=/--ew-headless--/.test(editor),n=order.length,name=nameOf(root.getAtt
 const bar=css(document.createElement('div'),{position:'absolute',top:'-28px',left:'-2px',display:'flex',alignItems:'center',gap:'1px',pointerEvents:'auto',background:'#3b63fb',borderRadius:'6px 6px 6px 0',padding:'1px 3px',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});
 bar.append(css(btn('⠿','Drag to move',()=>{drag={from:i};}),{cursor:'grab'}),btn(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),btn('↑','Move up',()=>post({type:'structured-content-action',action:'move',from:i,to:i-1}),i===0),
 btn('↓','Move down',()=>post({type:'structured-content-action',action:'move',from:i,to:i+1}),i===n-1));
-if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})));
+if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})),btn('◎','Personalize',()=>post({type:'structured-content-action',action:'personalize',from:i})));
 bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:'remove',from:i})));ui.textContent='';ui.append(bar);
 if(full){const plus=btn('+','Add a block below',()=>post({type:'structured-content-action',action:'insert',to:i+1}));
 css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-50%)',pointerEvents:'auto',background:'#3b63fb',borderRadius:'50%',width:'24px',height:'24px',lineHeight:'24px',textAlign:'center',padding:'0',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});ui.append(plus);}
@@ -561,7 +570,7 @@ for(const ms of [1500,4000])setTimeout(()=>{try{if(!editor&&parent!==window)pare
 const run=(s)=>{try{apply(s);}catch(e){try{console.debug('sc page: '+(e&&e.message));}catch(x){}}};
 let last=Array.isArray(cfg.sections)?cfg.sections:Object.keys(types).map((k)=>({_key:k,_type:types[k]}));
 run(last);addEventListener('load',()=>run(last));for(const ms of [1500,4000,8000])setTimeout(()=>run(last),ms);
-addEventListener('sc:draft',(e)=>{const x=e&&e.detail;if(!x||x.path!==path||!x.data)return;last=x.data.sections;run(last);});}catch(e){}})();`;
+addEventListener('sc:draft',(e)=>{const x=e&&e.detail;if(!x||x.path!==path||!x.data)return;if(x.audience!==undefined)aud=x.audience;last=x.data.sections;run(last);});}catch(e){}})();`;
 const PAGE_PATH = '/.sc-frontdoor/page.js';
 const PAGE_SRC = `${PAGE_PATH}?v=${[...PAGE].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
 
@@ -670,13 +679,20 @@ function report(env, ctx, url, reason) {
 }
 
 /** An app page: its records' values at the edge, and the marks for SC Studio, added in the browser. */
-async function markApp(rewriter, { config, url, env, ctx, headers }) {
+async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
   const route = url.pathname.replace(/\/+$/, '') || '/';
   const bindings = config.routes?.[route] ?? [];
   const page = config.pages?.[route] ?? null;
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = tier === 'preview' ? Number(env.RECORDS_PREVIEW_BUDGET_MS) || PREVIEW_MS : Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
   const { data, late, capped } = await records(config.site, [...new Set([...bindings.map((b) => b.path), ...(page ? [page.path] : [])])], tier, budget, ctx, url.origin);
+  // personalize: each block as the visitor's audiences see it, before its values go into the HTML (no flicker)
+  const audience = page && request ? audiencesOf(request, config.audiences) : null;
+  if (audience && Array.isArray(data[page.path]?.sections)) {
+    const cookie = visitCookie(request, data[page.path].sections, config.audiences);
+    if (cookie) headers.append('Set-Cookie', cookie);
+    data[page.path] = { ...data[page.path], sections: data[page.path].sections.map((s) => pickVariant(s, audience)) };
+  }
   const marks = [];
   rewriter = rewriter.on('head', {
     element(head) {
@@ -726,7 +742,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers }) {
     element(body) {
       // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
       const sections = page && Array.isArray(data[page.path]?.sections) ? data[page.path].sections : null;
-      const pageScript = page ? `<script type="application/json" id="sc-page">${JSON.stringify({ ...page, sections }).replace(/</g, '\\u003c')}</script><script src="${PAGE_SRC}"></script>` : '';
+      const pageScript = page ? `<script type="application/json" id="sc-page">${JSON.stringify({ ...page, sections, audience }).replace(/</g, '\\u003c')}</script><script src="${PAGE_SRC}"></script>` : '';
       body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>${pageScript}`, { html: true });
     },
   });
@@ -752,7 +768,7 @@ function baseHeaders(upstream, { url, config, eds, origin }) {
 }
 
 /** The app's (or Edge Delivery's) response as the front door serves it. bytes: the HTML, read whole. */
-async function present({ env, ctx, url, config, eds, origin, upstream, bytes, hit }) {
+async function present({ env, ctx, url, config, eds, origin, upstream, bytes, hit, request }) {
   const headers = baseHeaders(upstream, { url, config, eds, origin });
   const init = { status: upstream.status, statusText: upstream.statusText, headers };
   if (bytes == null) return new Response(upstream.body, init);
@@ -760,7 +776,7 @@ async function present({ env, ctx, url, config, eds, origin, upstream, bytes, hi
   const problems = [];
   let rewriter = keepLinksHere(guarded(new HTMLRewriter(), problems), [new URL(config.origin).origin, config.eds?.origin].filter(Boolean), url.origin);
   // EDS pages are edited in Experience Workspace's own editor
-  if (!eds) rewriter = await markApp(rewriter, { config, url, env, ctx, headers });
+  if (!eds) rewriter = await markApp(rewriter, { config, url, env, ctx, headers, request });
   if (hit) headers.set('X-SC-Frontdoor', `${headers.get('X-SC-Frontdoor')}; cached`);
   headers.delete('Content-Length');
   const out = await rewriter.transform(new Response(bytes, init)).arrayBuffer();
@@ -825,7 +841,7 @@ export default {
       if (cache && !hit && html && upstream.status === 200 && !upstream.headers.has('Set-Cookie') && storable(upstream)) {
         ctx?.waitUntil?.(Promise.resolve().then(() => cache.put(cacheKey, forCache(bytes, upstream))).catch((e) => console.error(`front door: caching ${url.pathname} failed: ${e.message}`)));
       }
-      return await present({ env, ctx, url, config, eds, origin, upstream, bytes, hit: Boolean(hit) });
+      return await present({ env, ctx, url, config, eds, origin, upstream, bytes, hit: Boolean(hit), request });
     } catch (e) {
       const reason = reasonOf(e);
       report(env, ctx, url, reason);

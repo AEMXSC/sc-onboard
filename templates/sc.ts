@@ -112,8 +112,30 @@ export async function resolveReferences<T>(data: T, read: Read, depth = 2): Prom
   return (await walk(data)) as T;
 }
 
-/** A route's page record, with the records its sections reference (two levels deep), or null. */
-export async function getPage<T = Record<string, unknown>>(route: string, tier: Tier = 'live'): Promise<ScRecord<T> | null> {
+/**
+ * A block as an audience sees it (SC Onboard's core/personalize.js pickVariant, the same): the first of its
+ * `_variants` (in its order) for one of the visitor's audiences, that variant's non-empty fields over the
+ * block's own; never `_variants` itself. No audience, or no variant for it: the block as it is.
+ */
+export function pickVariant<T>(entry: T, audience?: string | string[] | null): T {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+  const { _variants: variants, ...own } = entry as Record<string, unknown>;
+  const want = (Array.isArray(audience) ? audience : [audience]).filter((a): a is string => typeof a === 'string' && a !== '');
+  const v = Array.isArray(variants) && want.length
+    ? variants.find((x) => x && typeof x === 'object' && want.includes((x as { audience?: string }).audience as string)) as Record<string, unknown> | undefined
+    : undefined;
+  for (const [k, val] of Object.entries(v ?? {})) {
+    if (['audience', '_type', '_key', '_hidden', '_variants'].includes(k) || val == null || val === '' || (Array.isArray(val) && !val.length)) continue;
+    own[k] = val;
+  }
+  return own as T;
+}
+
+/**
+ * A route's page record, with the records its sections reference (two levels deep), or null. With an
+ * audience (the app works it out from the request: a cookie, a header), each block is that audience's variant.
+ */
+export async function getPage<T = Record<string, unknown>>(route: string, tier: Tier = 'live', { audience = null }: { audience?: string | string[] | null } = {}): Promise<ScRecord<T> | null> {
   const page = await getRecord<T>(pagePath(route), tier);
   if (!page) return null;
   const seen = new Map<string, Promise<ScRecord | null>>();
@@ -121,7 +143,9 @@ export async function getPage<T = Record<string, unknown>>(route: string, tier: 
     if (!seen.has(path)) seen.set(path, getRecord(path, tier).catch(() => null));
     return seen.get(path)!;
   };
-  return { ...page, data: await resolveReferences(page.data, read) };
+  const data = page.data as Record<string, unknown>;
+  const picked = Array.isArray(data?.sections) ? { ...data, sections: data.sections.map((s) => pickVariant(s, audience)) } : data;
+  return { ...page, data: await resolveReferences(picked as T, read) };
 }
 
 /**
