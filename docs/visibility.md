@@ -16,7 +16,9 @@ Authorization: Bearer <the author's Experience Workspace token>
                      "fix": { "field": "description", "value": "…" } }],
       "score": 0-100,
       "readability": 0-100 | null,
-      "providers": [{ "id": "semrush", "name": "Semrush", "on": false }] }
+      "brand": { "domain": "mux.com", "month": "2026-12", "visibility": 15, "mentions": 1185, … } | null,
+      "providers": [{ "id": "brand-visibility", "name": "Adobe Brand Visibility", "on": true },
+                    { "id": "semrush", "name": "Semrush", "on": false }] }
 ```
 
 - `org` must be the runner's `ORG`; the token must list it in Experience Workspace (as `/api/compose`).
@@ -47,7 +49,25 @@ Authorization: Bearer <the author's Experience Workspace token>
 A fix names a page field; EW Headless maps it to the page record's `title`/`metaTitle`/`seoTitle`,
 `description`/`metaDescription`/`seoDescription`, or the first block with an empty `headline`/`heading`.
 
-## Outside providers
+## Adobe Brand Visibility
+
+On when `ABV_MCP_URL` is set (it is, in `hosted/wrangler.toml`: ABV's MCP server). Code:
+[core/abv.js](../core/abv.js). No key: the runner calls the MCP server's `read-api` tool with the author's
+own Experience Workspace (IMS) token, so it shows what that author may see in ABV.
+
+- **Which URL**: the page's public URL. For a front door host, its KV config's `origin` with the page's path
+  (`onboard-mux3.aemxsc.com/pricing` is asked about as `https://www.mux.com/pricing`); for a channel, its own
+  URL. Never the query.
+- **What it asks**: ABV's AI Visibility dashboard (`get-ai-visibility-dashboard`, Semrush's cross-web data:
+  any domain, no tracked brand needed) for the bare domain, with its cited pages searched by the page's URL.
+- **What it returns**: `brand: { domain, month, visibility, mentions, mentionsChange, citedPages,
+  page: { url, prompts, markets } }`. `prompts` is the AI prompts citing the page, summed over markets (ABV
+  lists a page once per market; www, a trailing slash and the query don't count). A page no AI answer cites
+  is one medium finding, `brand-visibility-not-cited`. If ABV refuses or has no data, `brand` is null and
+  there's one low finding, `brand-visibility-error`.
+- Two MCP calls (initialize, then the tool), about 2 s, in parallel with reading the page.
+
+## Other providers
 
 Off unless their env vars are set on the hosted runner (`npx wrangler secret put <NAME>`); when off, the
 response says so and the tab lists them as not connected. They never invent findings: a provider's error is
@@ -55,5 +75,4 @@ one low finding ("… didn't answer").
 
 | Provider | Env vars | What it adds |
 |---|---|---|
-| Adobe LLM Optimizer (brand visibility) | `LLMO_API_URL`, `LLMO_API_KEY` | `GET <LLMO_API_URL>?url=<page>` with `Authorization: Bearer <LLMO_API_KEY>` must answer `{ findings: [{ id?, severity, title, detail }] }`; findings with another severity are dropped. LLM Optimizer has no public page API yet: point it at an adapter (for example over the brand-visibility MCP server). |
-| Semrush | `SEMRUSH_API_KEY`, optional `SEMRUSH_DATABASE` (default `us`) | Semrush's `url_organic` report: the page's top 5 keywords with positions and volume (low), or "no keywords" (medium). Each call spends Semrush API units. |
+| Semrush | `SEMRUSH_API_KEY`, optional `SEMRUSH_DATABASE` (default `us`) | Semrush's `url_organic` report: the page's top 5 keywords with positions and volume (low), or "no keywords" (medium). Each call spends Semrush API units. ABV's own SEO keyword data needs a tracked brand, so it isn't used here. |
