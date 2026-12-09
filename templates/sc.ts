@@ -124,6 +124,14 @@ export async function getPage<T = Record<string, unknown>>(route: string, tier: 
   return { ...page, data: await resolveReferences(page.data, read) };
 }
 
+/**
+ * The blocks of a page to render: hidden ones (`_hidden`, Hide in the page builder) left out, each
+ * with its index in the record, which SC Studio's marks use (`sections/<index>/<field>`).
+ */
+export function visibleSections<T extends { _hidden?: boolean }>(sections: T[] | undefined): { section: T, index: number }[] {
+  return (sections ?? []).map((section, index) => ({ section, index })).filter(({ section }) => section?._hidden !== true);
+}
+
 /** SC Studio's markup for an element showing one record: spread it on the element. */
 export const scRecord = (path: string) => ({ 'data-content-path': path });
 

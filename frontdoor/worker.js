@@ -458,7 +458,10 @@ for(const x of list){const el=els.get(x.k);if(el&&el.hasAttribute('data-sc-clone
 const p=plan([...els.keys()].sort((a,b)=>cmp(els.get(a),els.get(b))),list);
 for(const k of p.hide){const el=els.get(k);els.delete(k);if(el.hasAttribute('data-sc-clone')){el.remove();continue;}
 if(!el.hasAttribute('data-sc-hidden')){el.setAttribute('data-sc-hidden','');el.style.display='none';}el.removeAttribute('data-content-path');unmark(el);}
-for(const x of list){const el=els.get(x.k);if(el&&el.hasAttribute('data-sc-hidden')){el.removeAttribute('data-sc-hidden');el.style.display='';}}
+for(const x of list){const el=els.get(x.k);if(!el)continue;
+// Hide in the page builder: out of sight, but in its place and at its index
+if(x.e._hidden===true){if(!el.hasAttribute('data-sc-hidden')){el.setAttribute('data-sc-hidden','');el.style.display='none';}}
+else if(el.hasAttribute('data-sc-hidden')){el.removeAttribute('data-sc-hidden');el.style.display='';}}
 for(const a of p.add){if(types[a.k])continue;const t=tpl[a.t];let src=t&&(tagged(t.key)||q(t.root));
 if(!src)for(const [k,e] of els)if(types[k]===a.t&&!e.hasAttribute('data-sc-clone')){src=e;break;}
 if(!src){console.debug('sc page: no '+a.t+' section on this page to copy');continue;}
@@ -502,7 +505,7 @@ const full=/--ew-headless--/.test(editor),n=order.length,name=nameOf(root.getAtt
 const bar=css(document.createElement('div'),{position:'absolute',top:'-28px',left:'-2px',display:'flex',alignItems:'center',gap:'1px',pointerEvents:'auto',background:'#3b63fb',borderRadius:'6px 6px 6px 0',padding:'1px 3px',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});
 bar.append(btn(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),btn('↑','Move up',()=>post({type:'structured-content-action',action:'move',from:i,to:i-1}),i===0),
 btn('↓','Move down',()=>post({type:'structured-content-action',action:'move',from:i,to:i+1}),i===n-1));
-if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})));
+if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})));
 bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:'remove',from:i})));ui.textContent='';ui.append(bar);
 if(full){const plus=btn('+','Add a block below',()=>post({type:'structured-content-action',action:'insert',to:i+1}));
 css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-50%)',pointerEvents:'auto',background:'#3b63fb',borderRadius:'50%',width:'24px',height:'24px',lineHeight:'24px',textAlign:'center',padding:'0',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});ui.append(plus);}
