@@ -830,3 +830,52 @@ test('MARK passes the audience an editor previews on with its draft', async () =
   m.listeners.message({ origin: 'https://main--ew-headless--aemxsc.preview.da.live', source: m.parent, data: draft });
   assert.equal(m.dispatched[0].detail.audience, 'returning');
 });
+
+test('block toolbar: EW Headless\'s open comment counts show on each block; Comments asks the editor to open them', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  hover(page, page.faq.children[0]);
+  assert.ok(button(page, 'Comment on this block'), 'no comments yet: a way to add one');
+  const counts = (data) => page.editor(ew, { type: 'structured-content-comments', path: '/r/pages/home', pointer: '/data/sections', ...data });
+  counts({ counts: [0, 2] });
+  assert.equal(button(page, 'Comments: 2 open').textContent, '\u{1F4AC} 2', 'redrawn at once for the block under the pointer');
+  assert.deepEqual(press(page, 'Comments: 2 open'), [{ type: 'structured-content-comments-open', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
+  counts({ path: '/r/pages/other', counts: [0, 5] });
+  assert.ok(button(page, 'Comments: 2 open'), 'another record\'s counts are ignored');
+  page.listeners.message({ origin: 'https://evil.example', source: page.parent, data: { type: 'structured-content-comments', path: '/r/pages/home', counts: [0, 9] } });
+  assert.ok(button(page, 'Comments: 2 open'), 'and anyone else\'s');
+  hover(page, page.hero.children[0]);
+  assert.ok(button(page, 'Comment on this block'));
+});
+
+test('edge: a locale\'s route shows the app\'s route without its prefix, with the locale\'s page record', async () => {
+  const locales = [{ prefix: '/fr', code: 'fr' }, { prefix: '/de', location: '/de', app: 'prefixed' }];
+  const fd = edge({ ...pageConfig, locales }, { '/fr/r/pages/home': { sections: [{ _type: 'hero', _key: 'sA', title: 'Fait pour durer' }, { _type: 'faq', _key: 'sB', title: 'Questions' }] } });
+  const asked = [];
+  const appFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { asked.push(String(url)); return appFetch(url, init); };
+  await fd.go('/fr');
+  assert.ok(asked.includes('https://app.example/'), 'the app\'s own route');
+  assert.deepEqual(fd.set, [['main > section.hero > h1', 'Fait pour durer']], 'the French record\'s values');
+  const embedded = JSON.parse(/<script type="application\/json" id="sc-page"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.equal(embedded.path, '/fr/r/pages/home', 'the page script follows drafts of the French record');
+  const marks = JSON.parse(/id="sc-frontdoor"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.deepEqual([...new Set(marks.map((m) => m.path))], ['/fr/r/pages/home']);
+  globalThis.fetch = appFetch;
+});
+
+test('localeOf: the locale a path is in, its route without the prefix, and its record path', async () => {
+  const { localeOf } = await import('../frontdoor/worker.js');
+  const config = { locales: [{ prefix: '/fr/', code: 'fr' }, { prefix: '/ca', code: 'fr-CA', location: '/ca/fr', path: '{root}/{code}/pages/{page}' }, { prefix: '../x' }] };
+  const fr = localeOf(config, '/fr/shop');
+  assert.deepEqual([fr.prefix, fr.route, fr.upstream, fr.record('/mux/pages/shop')], ['/fr', '/shop', '/shop', '/fr/mux/pages/shop']);
+  assert.equal(localeOf(config, '/fr').route, '/');
+  assert.equal(localeOf(config, '/ca/x').record('/mux/pages/home'), '/mux/fr-CA/pages/home');
+  assert.equal(localeOf(config, '/france'), null, 'a prefix is a whole folder');
+  assert.equal(localeOf(config, '/x'), null);
+  assert.equal(localeOf({}, '/fr'), null);
+  assert.equal(localeOf({ locales: [{ prefix: '/de', app: 'prefixed' }] }, '/de/x').upstream, '/de/x', 'an app that serves the prefix itself');
+});

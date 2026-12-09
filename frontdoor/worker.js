@@ -504,7 +504,7 @@ for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&
 if(cur)show(cur);busy=false;empty();offer();
 const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
 // the block toolbar, for an editor (SC Studio or EW Headless) that framed this page and spoke to it
-let order=[],editor=null,cur=null,ui=null,busy=false;
+let order=[],editor=null,cur=null,ui=null,busy=false,notes=[];
 const EDITOR=/^https:\/\/[a-z0-9-]+--(sc-studio|ew-headless)--aemxsc\.(preview\.da\.live|aem\.(page|live))$/;
 // an action waits for the editor's next draft (or 2 s): a second press would act on a stale index
 const post=(m)=>{try{if(!editor||busy)return;if(m.type==='structured-content-action'){busy=true;setTimeout(()=>{busy=false;},2000);}parent.postMessage(Object.assign({path,pointer:'/data/sections'},m),editor);}catch(e){}};
@@ -540,6 +540,7 @@ btn('↓','Move down',()=>post({type:'structured-content-action',action:'move',f
 if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})),btn('◎','Personalize',()=>post({type:'structured-content-action',action:'personalize',from:i})));
 // patterns (EW Headless): keep this block as a pattern for other pages, or a placed one as a plain block again
 if(full){const pt=!!(last[i]&&last[i]._pattern);bar.append(btn('◇',pt?'Detach pattern':'Save as pattern',()=>post({type:'structured-content-action',action:pt?'detach':'pattern',from:i})));}
+if(full){const c=notes[i]||0;bar.append(btn(c?'\u{1F4AC} '+c:'\u{1F4AC}',c?'Comments: '+c+' open':'Comment on this block',()=>post({type:'structured-content-comments-open',index:i})));}
 bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:'remove',from:i})));ui.textContent='';ui.append(bar);
 if(full){const plus=btn('+','Add a block below',()=>post({type:'structured-content-action',action:'insert',to:i+1}));
 css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-50%)',pointerEvents:'auto',background:'#3b63fb',borderRadius:'50%',width:'24px',height:'24px',lineHeight:'24px',textAlign:'center',padding:'0',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});ui.append(plus);}
@@ -574,7 +575,9 @@ css(line,{display:'',left:at.r.left+'px',width:at.r.width+'px',top:((at.top?at.r
 document.addEventListener('pointerup',(e)=>{try{if(!drag)return;const from=drag.from,{g}=gap(e.clientY);drop();if(g<0)return;const to=g>from?g-1:g;if(to!==from)post({type:'structured-content-action',action:'move',from,to});}catch(x){}});
 document.addEventListener('pointerdown',(e)=>{try{if(menu&&!(e.target&&menu.contains(e.target)))shut();}catch(x){}});
 document.addEventListener('keydown',(e)=>{try{if(e.key==='Escape'){shut();drop();}}catch(x){}});
-addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;empty();offer();
+addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||''))return;
+if(x.type==='structured-content-comments'){if(x.path===path&&Array.isArray(x.counts)){notes=x.counts.map((n)=>(Number.isInteger(n)&&n>0?n:0));if(cur)show(cur);}return;}
+if(x.type!=='structured-content'&&x.type!=='structured-content-focus')return;editor=e.origin;empty();offer();
 if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
 // an editor whose form wasn't ready at the first hello: ask again for its draft (it turns the toolbar on)
 for(const ms of [1500,4000])setTimeout(()=>{try{if(!editor&&parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}},ms);
@@ -689,11 +692,41 @@ function report(env, ctx, url, reason) {
   }).catch((e) => console.error(`front door: reporting "${reason}" failed: ${e.message}`)));
 }
 
+/**
+ * A locale's address, from the site config's locales (EW Headless's locale picker; set by a maintainer
+ * in KV): rows { prefix: '/fr', location?: '/fr' (the prefix), code?, path?: '{location}{path}', app?:
+ * 'prefixed' when the app serves the prefixed routes itself }. Null when the path is in none. route is
+ * the app's route without the prefix (the page's key in config.routes and config.pages); record(path)
+ * is the locale's record for a source record path, as EW Headless lays it out.
+ */
+export function localeOf(config, pathname) {
+  for (const l of Array.isArray(config?.locales) ? config.locales : []) {
+    const prefix = String(l?.prefix ?? '').replace(/\/+$/, '');
+    if (!/^(\/[a-z0-9][a-z0-9_.-]*)+$/i.test(prefix) || (pathname !== prefix && !pathname.startsWith(`${prefix}/`))) continue;
+    const location = l.location === undefined ? prefix : String(l.location).replace(/\/+$/, '');
+    const template = typeof l.path === 'string' && /\{(path|page)\}/.test(l.path) ? l.path : '{location}{path}';
+    const record = (base) => {
+      const i = base.indexOf('/pages/');
+      const v = {
+        location, code: String(l.code ?? ''), root: i >= 0 ? base.slice(0, i) : '', page: i >= 0 ? base.slice(i + 7) : base.replace(/^\//, ''), path: base,
+      };
+      return template.replace(/\{(location|code|root|page|path)\}/g, (_, k) => v[k]).replace(/\/{2,}/g, '/');
+    };
+    return {
+      prefix, route: pathname.slice(prefix.length) || '/', upstream: l.app === 'prefixed' ? pathname : (pathname.slice(prefix.length) || '/'), record,
+    };
+  }
+  return null;
+}
+
 /** An app page: its records' values at the edge, and the marks for SC Studio, added in the browser. */
 async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
-  const route = url.pathname.replace(/\/+$/, '') || '/';
-  const bindings = config.routes?.[route] ?? [];
-  const page = config.pages?.[route] ?? null;
+  // a locale's route (/fr/...): the source route's bindings and page, with the locale's page record
+  const loc = localeOf(config, url.pathname);
+  const route = (loc ? loc.route : url.pathname).replace(/\/+$/, '') || '/';
+  const source = config.pages?.[route] ?? null;
+  const page = source && loc ? { ...source, path: loc.record(source.path) } : source;
+  const bindings = (config.routes?.[route] ?? []).map((b) => (source && loc && b.path === source.path ? { ...b, path: page.path } : b));
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = tier === 'preview' ? Number(env.RECORDS_PREVIEW_BUDGET_MS) || PREVIEW_MS : Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
   const { data, late, capped } = await records(config.site, [...new Set([...bindings.map((b) => b.path), ...(page ? [page.path] : [])])], tier, budget, ctx, url.origin);
@@ -850,7 +883,9 @@ export default {
       cacheKey = `${url.origin}/.sc-frontdoor/cache/${eds ? 'eds' : 'app'}${url.pathname}${url.search}`;
       // a cache that fails is no cache: the page comes from the app
       try { hit = cache ? await cache.match(cacheKey) : undefined; } catch (e) { console.error(`front door: cache for ${url.pathname} failed: ${e.message}`); }
-      upstream = hit ? fromCache(hit) : await proxy(request, new URL(url.pathname + url.search, origin));
+      // a locale's route comes from the app's route without its prefix (unless the app serves it)
+      const loc = eds ? null : localeOf(config, url.pathname);
+      upstream = hit ? fromCache(hit) : await proxy(request, new URL((loc ? loc.upstream : url.pathname) + url.search, origin));
     } catch (e) {
       const reason = reasonOf(e);
       report(env, ctx, url, reason);
