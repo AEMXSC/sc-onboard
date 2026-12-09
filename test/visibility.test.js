@@ -166,6 +166,12 @@ test('POST /api/visibility: the page\'s findings, score and AI readability from 
   assert.deepEqual(asked, [['https://onboard-mux3.sc.test/?tier=preview', undefined]], 'a front door host needs no config read; the page is fetched without the token');
 });
 
+test('POST /api/visibility: the front door\'s own noindex (it keeps its preview copy out of search) isn\'t the page\'s', async () => {
+  const fetchFn = async () => new Response(page, { headers: { 'X-Robots-Tag': 'noindex, nofollow', 'X-SC-Frontdoor': 'aemxsc/onboard-mux3; app' } });
+  const res = await visibility(post({ org: 'aemxsc', site: 'onboard-mux3', path: '/mux/pages/home', url: 'https://onboard-mux3.sc.test/?tier=preview' }), hostedEnv(), { token: 't', fetchFn });
+  assert.ok(!ids((await res.json()).findings).includes('noindex'));
+});
+
 test('POST /api/visibility: a channel host is the site\'s; another host, org or a plain http URL is refused', async () => {
   const config = { channels: { data: [{ url: 'https://app.example.com/?tier={tier}' }] } };
   const fetchFn = async (u, init = {}) => {

@@ -78,7 +78,9 @@ async function readHtml(url, fetchFn) {
   }
   if (!res.ok) throw fail(`${url.href} answered HTTP ${res.status}`, 502);
   const html = (await res.text()).slice(0, MAX_HTML);
-  return { html, robotsHeader: res.headers.get('X-Robots-Tag') ?? '' };
+  // the front door's own noindex keeps its preview copy out of search: not the page's
+  const robotsHeader = res.headers.has('X-SC-Frontdoor') ? '' : res.headers.get('X-Robots-Tag') ?? '';
+  return { html, robotsHeader };
 }
 
 /** `fetchFn` reads the site's config as the caller (their EW token); the page itself is fetched plainly. */
