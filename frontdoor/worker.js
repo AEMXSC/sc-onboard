@@ -539,13 +539,15 @@ item('⧉  Duplicate','Duplicate',act('duplicate',{from:i})),item('◌  Hide','H
 item('+  Add a block below','Add a block below',act('insert',{to:i+1})),item('✕  Delete','Delete',act('remove',{from:i})));document.body.append(menu);}catch(x){}});
 // drag a block by its toolbar's handle: a line shows where it lands
 let drag=null,line=null;
-const gap=(y)=>{let g=0,at=null;order.forEach((k,i)=>{const el=typeof k==='string'?tagged(k):null;if(!el||el.hasAttribute('data-sc-hidden'))return;const r=el.getBoundingClientRect();
-if(!at)at={r,top:true};if(y>r.top+r.height/2){g=i+1;at={r,top:false};}});return {g,at};};
+const gap=(y)=>{let best=null;order.forEach((k,i)=>{const el=typeof k==='string'?tagged(k):null;if(!el||el.hasAttribute('data-sc-hidden'))return;const r=el.getBoundingClientRect();
+// the block under the pointer (or the nearest): an app's grid can place blocks out of their order
+const d=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;if(!best||d<best.d)best={d,i,r};});if(!best)return {g:-1,at:null};
+const up=y<best.r.top+best.r.height/2;return {g:up?best.i:best.i+1,at:{r:best.r,top:up}};};
 const drop=()=>{drag=null;if(line)line.style.display='none';};
 document.addEventListener('pointermove',(e)=>{try{if(!drag)return;const {at}=gap(e.clientY);if(!at)return;
 if(!line){line=css(document.createElement('div'),{position:'fixed',height:'4px',background:'#3b63fb',borderRadius:'2px',zIndex:'2147483647',pointerEvents:'none'});line.setAttribute('data-sc-ui','');line.setAttribute('data-sc-drop','');document.body.append(line);}
 css(line,{display:'',left:at.r.left+'px',width:at.r.width+'px',top:((at.top?at.r.top:at.r.bottom)-2)+'px'});}catch(x){}});
-document.addEventListener('pointerup',(e)=>{try{if(!drag)return;const from=drag.from,{g}=gap(e.clientY);drop();const to=g>from?g-1:g;if(to!==from)post({type:'structured-content-action',action:'move',from,to});}catch(x){}});
+document.addEventListener('pointerup',(e)=>{try{if(!drag)return;const from=drag.from,{g}=gap(e.clientY);drop();if(g<0)return;const to=g>from?g-1:g;if(to!==from)post({type:'structured-content-action',action:'move',from,to});}catch(x){}});
 document.addEventListener('pointerdown',(e)=>{try{if(menu&&!(e.target&&menu.contains(e.target)))shut();}catch(x){}});
 document.addEventListener('keydown',(e)=>{try{if(e.key==='Escape'){shut();drop();}}catch(x){}});
 addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;empty();offer();
