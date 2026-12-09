@@ -479,7 +479,7 @@ el.setAttribute('data-content-path',path);unmark(el);
 if(el.hasAttribute('data-sc-loose')||el.hasAttribute('data-sc-loose-copy')){for(const fe of [el,...el.querySelectorAll('[data-sc-sub]')]){const f=fe.getAttribute('data-sc-sub'),ty=fe.getAttribute('data-sc-aue');if(f&&ty)fill(fe,f,ty,x,i,clone);}return;}
 const t=(!clone&&own[x.k])||tpl[x.t];if(!t)return;
 for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&&t.aue[f];if(fe&&ty)fill(fe,f,ty,x,i,clone);}});
-if(cur)show(cur);busy=false;empty();
+if(cur)show(cur);busy=false;empty();offer();
 const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
 // the block toolbar, for an editor (SC Studio or EW Headless) that framed this page and spoke to it
 let order=[],editor=null,cur=null,ui=null,busy=false;
@@ -501,6 +501,11 @@ let blank=null;
 const empty=()=>{try{if(order.length||!/--ew-headless--/.test(editor||'')){if(blank){blank.remove();blank=null;}return;}if(blank)return;
 blank=css(btn('+ Add a block','Add a block',()=>post({type:'structured-content-action',action:'insert',to:0})),{position:'fixed',left:'50%',top:'40%',transform:'translateX(-50%)',zIndex:'2147483646',background:'#3b63fb',padding:'10px 18px',borderRadius:'8px',boxShadow:'0 2px 12px rgb(0 0 0 / 25%)'});
 blank.setAttribute('data-sc-ui','');document.body.append(blank);}catch(e){}};
+// which blocks this page can show (one of it is here to copy): the editor offers only those to its AI
+let offered='';
+const offer=()=>{try{if(!editor)return;const ok=new Set();for(const [k,el] of find())if(types[k]&&!el.hasAttribute('data-sc-clone'))ok.add(types[k]);
+for(const t of Object.keys(tpl))if(tpl[t]&&(tagged(tpl[t].key)||q(tpl[t].root)))ok.add(t);const list=[...ok].sort();if(list.join()===offered)return;offered=list.join();
+parent.postMessage({type:'structured-content-blocks',path,pointer:'/data/sections',types:list},editor);}catch(e){}};
 const place=()=>{try{const r=cur.getBoundingClientRect();css(ui,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',display:''});
 // the bar sits above the block, or inside its top edge when that's above the viewport
 const bar=ui.children[0];if(bar)bar.style.top=r.top<28?(Math.min(r.height-28,-r.top)+2)+'px':'-28px';}catch(e){hide();}};
@@ -520,7 +525,7 @@ let pend=0;
 document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t||!t.closest)return;clearTimeout(pend);if(t.closest('[data-sc-ui]'))return;
 const root=t.closest('[data-sc-key]');if(root===cur)return;if(!cur){show(root);return;}pend=setTimeout(()=>show(root),180);}catch(x){}});
 addEventListener('scroll',()=>{if(cur&&ui)place();},{passive:true,capture:true});addEventListener('resize',()=>{if(cur&&ui)place();});
-addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;empty();
+addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;empty();offer();
 if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
 // an editor whose form wasn't ready at the first hello: ask again for its draft (it turns the toolbar on)
 for(const ms of [1500,4000])setTimeout(()=>{try{if(!editor&&parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}},ms);
