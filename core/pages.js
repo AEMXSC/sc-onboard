@@ -5,7 +5,8 @@
  *
  *   page model     title, route, the page's one-off headings (the import's `page` model, folded in) and
  *                  sections: a list of several models, items: { oneOf: [{ $ref: '#/$defs/<model>' }…] }, each
- *                  $def with a const `_type` and a `_key` (the notation SC Studio's Compose reads)
+ *                  $def with a const `_type`, a `_key`, `_hidden` and `_variants` (core/personalize.js; the
+ *                  notation SC Studio's Compose reads)
  *   embedded       a record shown on one page only, not of an entity collection (a collection consolidate.js's
  *                  isEntity calls one: posts, authors, plans…; a singleton, even of FAQs, is a section), that
  *                  nothing references, and that isn't one of several cards of its model in one section or list of
@@ -25,6 +26,7 @@
  *                  under its root (marked by these); templates: its model's first, which a new one copies.
  */
 import { isEntity } from './consolidate.js';
+import { withVariants } from './personalize.js';
 import { index, unusedName } from './merge-models.js';
 import { slugify } from './proposal.js';
 import { propertyFor } from './schema-map.js';
@@ -164,7 +166,7 @@ function pageModel(p, defs, headings) {
   };
   return {
     name: PAGE, title: 'Page', kind: 'collection', folder: 'pages',
-    schema: { type: 'object', properties, $defs },
+    schema: withVariants({ type: 'object', properties, $defs }),
     fieldSources: Object.fromEntries(Object.keys(properties).map((f) => [f, headings?.fieldSources?.[f] ?? 'dom'])),
   };
 }
