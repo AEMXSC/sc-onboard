@@ -17,10 +17,13 @@
  *   POST /api/runs/:name/drift           check an applied run for drift now (DriftWorkflow; also daily, by cron)
  *   POST /api/runs/:name/drift/take      { path, field }: write the app's text to the record, as the caller
  *   POST /api/runs/:name/drift/keep      { path, field }: keep Experience Workspace's, until the app's text changes again
+ *   POST /api/runs/:name/blocks          (re)write the block picker's catalog (<root>/.blocks.json) for an applied run
+ *   GET  /api/blocks/:org/:site/:model.jpg  a block's thumbnail (public: a crop of the app's own screenshot)
  *   POST /api/frontdoor-errors           { host, path, reason, at } from the front door when it fails open
  * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
  * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
- * The front door's error reports are the exception: accepted only for hosts that have a front door.
+ * The front door's error reports and the block thumbnails are the exceptions: error reports are
+ * accepted only for hosts that have a front door; a thumbnail is a crop of a public page.
  * The daily drift check (scheduled) has no one's sign-in: it only reads the app and published records.
  */
 import { WorkflowEntrypoint } from 'cloudflare:workers';
@@ -31,6 +34,8 @@ import { crawl } from '../core/crawl.js';
 import { dueRuns } from '../core/drift.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { jpegSize } from '../core/jpeg.js';
+import { blockImage, writeBlockCatalog } from './blocks.js';
+import { cropped } from './crop.js';
 import { ensureFrontdoorHost } from './domain.js';
 import { clearTaken, keepChange, startDrift, takeChange } from './drift.js';
 import { readCoverage, verifyCoverage } from './coverage.js';
@@ -78,8 +83,6 @@ const authed = (token) => (url, init = {}) => fetch(url, {
   ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, 'x-content-source-authorization': `Bearer ${token}` },
 });
 
-const MAX_CROP = 2000; // px: the top of a giant record is enough to see what it is
-
 /**
  * What Claude sees of the review's candidates: the crawl's screenshot (runs/<name>/<screenshot>) cropped
  * to each candidate's box with the Images binding; without it, each page's whole screenshot once, with
@@ -114,12 +117,6 @@ function candidatePictures(env, name) {
     }
     return out;
   };
-}
-
-async function cropped(images, bytes, b) {
-  const trim = { left: Math.max(0, b.x), top: Math.max(0, b.y), width: b.w, height: Math.min(b.h, MAX_CROP) };
-  const out = await images.input(new Blob([bytes]).stream()).transform({ trim, width: 1000, fit: 'scale-down' }).output({ format: 'image/jpeg', quality: 75 });
-  return out.response().arrayBuffer();
 }
 
 /** The onboarding run, as a Workflow: it outlives the request that started it. */
@@ -177,6 +174,7 @@ async function api(request, env, parts) {
     });
   }
   if (parts[1] === 'frontdoor-errors' && request.method === 'POST') return recordFrontdoorError(request, env);
+  if (parts[1] === 'blocks' && request.method === 'GET') return blockImage(env, parts);
   if (parts[1] !== 'runs') return json({ error: 'Not found' }, 404);
   const token = await ewUser(request, env.ORG);
 
@@ -239,6 +237,14 @@ async function api(request, env, parts) {
   }
   if (sub === 'apply' && request.method === 'POST') return apply(request, env, name, token);
   if (sub === 'apply-shard' && request.method === 'POST') return applyShard(request, env, name, token);
+  // the block picker's catalog again, for a run applied before it was made (or after a new crawl)
+  if (sub === 'blocks' && request.method === 'POST') {
+    const run = await readJson(env.RUNS, key('run.json'));
+    if (run?.status !== 'applied') return json({ error: 'Apply the run first' }, 400);
+    const proposal = await readJson(env.RUNS, key('proposal.json'));
+    if (!proposal?.pages?.length) return json({ error: 'This run has no page records' }, 400);
+    return json(await writeBlockCatalog(env, name, proposal, token, { origin: new URL(request.url).origin }));
+  }
   // set the site's address up again (after Apply), without writing anything to Experience Workspace
   if (sub === 'address' && request.method === 'POST') {
     const run = await readJson(env.RUNS, key('run.json'));
@@ -364,7 +370,7 @@ async function apply(request, env, name, token) {
   const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
   const dangling = danglingReferences(proposal);
   if (dangling.length) log.push(`note: ${dangling.length} references to set-aside records (${dangling.slice(0, 3).map((d) => d.to).join(', ')}${dangling.length > 3 ? '…' : ''}): Write stops unless those records are already in Experience Workspace. Keep their models, or set aside the records that reference them.`);
-  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: `On Write, the front door is also added to the site's channels, and the org's config gets a row so records in /${proposal.site.org}/${proposal.site.site}${proposal.site.root} open in SC Studio instead of the document editor (add only, backed up first).` });
+  if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: `On Write, the front door is also added to the site's channels, and the org's config gets a row so records in /${proposal.site.org}/${proposal.site.site}${proposal.site.root} open in SC Studio instead of the document editor (add only, backed up first).${proposal.pages?.length ? ` With page records, the block picker's catalog is written to ${proposal.site.root}/.blocks.json, with thumbnails from the crawl's screenshots.` : ''}` });
   // one write at a time per run: a second press while one runs is refused
   const runKey = `runs/${name}/run.json`;
   const before = await readJson(env.RUNS, runKey);
@@ -446,6 +452,14 @@ async function apply(request, env, name, token) {
       log.push(...ed.changes);
     } catch (e) {
       log.push(`The records couldn't be set to open in SC Studio: ${e.message}`);
+    }
+    // the block picker's catalog: a thumbnail per section model (never fails Apply)
+    if (proposal.pages?.length) {
+      try {
+        log.push((await writeBlockCatalog(env, name, proposal, token, { origin: new URL(request.url).origin })).line);
+      } catch (e) {
+        log.push(`The block catalog couldn't be written: ${e.message}`);
+      }
     }
   }
   const run = await readJson(env.RUNS, runKey);
