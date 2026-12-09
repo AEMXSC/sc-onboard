@@ -380,7 +380,15 @@ const liveValues=(e)=>{try{const r=e.data&&e.data.scRecordValues;if(!r||!site)re
 if(!new RegExp('^https://[a-z0-9-]+--'+name+'--'+org+'\\.(aem\\.(page|live)|ue\\.da\\.live)$').test(e.origin||''))return;
 for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
 if(p===r.path&&el.tagName!=='IMG'&&typeof r.values[f]==='string')el.textContent=r.values[f];}
-parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}catch(x){}};addEventListener('message',liveValues);
+parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}catch(x){}};
+// SC Studio's live drafts (its README, "Live drafts"): only from Studio, its parent window, for this site
+const studioDraft=(e)=>{try{const x=e.data;if(!x||x.type!=='structured-content'||e.source!==parent||!site||!x.data||typeof x.data!=='object'||typeof x.path!=='string')return;
+if(!/^https:\/\/[a-z0-9-]+--sc-studio--aemxsc\.(preview\.da\.live|aem\.(page|live))$/.test(e.origin||'')||x.org+'/'+x.site!==site)return;
+for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
+if(p!==x.path||f.indexOf('/')>=0||el.tagName==='IMG'||typeof x.data[f]!=='string')continue;const t=x.data[f].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();if(n(el.textContent)!==n(t))el.textContent=t;}
+dispatchEvent(new CustomEvent('sc:draft',{detail:{path:x.path,data:x.data}}));}catch(err){}};
+addEventListener('message',(e)=>{liveValues(e);studioDraft(e);});
+try{if(parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}
 addEventListener('sc:draft',(e)=>{try{const x=e&&e.detail;if(!x||!x.data||!Array.isArray(x.data.sections)||!all.some((b)=>b.key&&b.path===x.path))return;
 pos.clear();x.data.sections.forEach((s,i)=>{if(s&&typeof s._key==='string')pos.set(s._key,i);});mark();}catch(err){}});
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;

@@ -416,6 +416,8 @@ async function markRun(v, { tagged = [] } = {}) {
   const listeners = {};
   const beacons = [];
   const timers = [];
+  const posted = [];
+  const dispatched = [];
   const g = {
     document: {
       getElementById: () => ({ textContent: JSON.stringify(v), dataset: { site: 'a/b', route: '/' } }),
@@ -425,11 +427,14 @@ async function markRun(v, { tagged = [] } = {}) {
     location: { pathname: '/', hash: '' }, navigator: { sendBeacon: (u, b) => beacons.push(JSON.parse(b)) },
     addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; }, clearTimeout() {},
     MutationObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s) => s },
+    parent: { postMessage: (m, o) => posted.push([m, o]) }, dispatchEvent: (ev) => dispatched.push(ev),
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
   };
+  g.window = g;
   new Function(...Object.keys(g), src)(...Object.values(g));
   const prop = (dom) => els[dom].getAttribute('data-aue-prop');
   const attr = (dom, a) => els[dom].getAttribute(a);
-  return { prop, attr, listeners, beacons, timers };
+  return { prop, attr, listeners, beacons, timers, posted, dispatched, parent: g.parent };
 }
 
 const markV = [
@@ -445,6 +450,25 @@ test('MARK leaves a section the page script found alone, but counts it in its co
   assert.equal(m.prop('h1.t'), 'label');
   m.timers.filter(([, ms]) => ms === 15000).forEach(([fn]) => fn());
   assert.equal(m.beacons[0].n, 3, 'the beacon counts every binding the page was served with');
+});
+
+test('MARK speaks SC Studio\'s live drafts: says it\'s ready, and passes a draft from Studio for this site on as sc:draft', async () => {
+  const m = await markRun(markV);
+  assert.deepEqual(m.posted.filter(([x]) => x?.type === 'structured-content-ready').map(([, o]) => o), ['*'], 'ready, once (no data in it)');
+  const studio = 'https://main--sc-studio--aemxsc.preview.da.live';
+  const draft = { type: 'structured-content', org: 'a', site: 'b', path: '/r/pages/home', data: { sections: [{ _key: 'sR' }, { _key: 'sB' }] } };
+  m.listeners.message({ origin: studio, source: m.parent, data: draft });
+  assert.deepEqual(m.dispatched.map((e) => [e.type, e.detail.path, e.detail.data.sections.length]), [['sc:draft', '/r/pages/home', 2]]);
+  for (const [why, e] of [
+    ['another origin', { origin: 'https://evil.example', source: m.parent, data: draft }],
+    ['a look-alike origin', { origin: 'https://main--sc-studio--aemxsc.preview.da.live.evil.example', source: m.parent, data: draft }],
+    ['another site', { origin: studio, source: m.parent, data: { ...draft, site: 'c' } }],
+    ['not the parent window', { origin: studio, source: {}, data: draft }],
+    ['no data', { origin: studio, source: m.parent, data: { ...draft, data: null } }],
+  ]) {
+    m.listeners.message(e);
+    assert.equal(m.dispatched.length, 1, why);
+  }
 });
 
 test('MARK marks a page binding whose section the page script couldn\'t find, and follows drafts to its current index', async () => {
