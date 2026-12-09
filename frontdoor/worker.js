@@ -511,6 +511,8 @@ document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t|
 addEventListener('scroll',()=>{if(cur&&ui)place();},{passive:true,capture:true});addEventListener('resize',()=>{if(cur&&ui)place();});
 addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;
 if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
+// an editor whose form wasn't ready at the first hello: ask again for its draft (it turns the toolbar on)
+for(const ms of [1500,4000])setTimeout(()=>{try{if(!editor&&parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}},ms);
 const run=(s)=>{try{apply(s);}catch(e){try{console.debug('sc page: '+(e&&e.message));}catch(x){}}};
 let last=Array.isArray(cfg.sections)?cfg.sections:Object.keys(types).map((k)=>({_key:k,_type:types[k]}));
 run(last);addEventListener('load',()=>run(last));for(const ms of [1500,4000,8000])setTimeout(()=>run(last),ms);
