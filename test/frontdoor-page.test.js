@@ -619,3 +619,15 @@ test('page script: an empty page in EW Headless offers "Add a block" (insert at 
   page.draft('/r/pages/home', published);
   assert.equal(button(page, 'Add a block'), undefined, 'gone once the page has a block');
 });
+
+test('page script: tells the editor which blocks it can show (one is on the page to copy), once and again only when that changes', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  const offers = () => page.parent.posted.filter(([m]) => m.type === 'structured-content-blocks');
+  assert.equal(offers().length, 0, 'not before an editor speaks');
+  page.editor(ew);
+  page.draft('/r/pages/home', published);
+  assert.deepEqual(offers(), [[{ type: 'structured-content-blocks', path: '/r/pages/home', pointer: '/data/sections', types: ['faq', 'hero'] }, ew]]);
+});
