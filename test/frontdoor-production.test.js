@@ -618,3 +618,44 @@ test('MARK: #sc-record=<path> outlines that record and scrolls to it', async () 
   assert.equal(target.scrolled?.block, 'start', 'to the top, clear of a sticky header (scroll margin)');
   assert.equal(target.style.scrollMarginTop, '120px');
 });
+
+test('where route: only=1 asks for the record alone (#sc-only=)', async () => {
+  const config = { origin: APP, site: 'aemxsc/onboard-x', routes: { '/pricing': [{ selector: 'h1', path: '/r/plan/basic', field: 'title' }] } };
+  const env = { KV: { get: async (k) => (k === `frontdoor:${HOST}` ? config : null), list: async () => ({ keys: [{ name: `frontdoor:${HOST}` }], list_complete: true }) } };
+  const res = await worker.fetch(new Request('https://fd.workers.dev/.sc-frontdoor/where?site=aemxsc/onboard-x&path=/r/plan/basic&only=1'), env, {});
+  assert.equal((await res.json()).url, `https://${HOST}/pricing?tier=preview#sc-only=%2Fr%2Fplan%2Fbasic`);
+});
+
+test('MARK: #sc-only=<path> shows that record alone (everything around it hidden) and tells the frame its height', async () => {
+  const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
+  const timers = [];
+  const posted = [];
+  const node = (name, kids = []) => { const n = { name, style: {}, children: kids, parentElement: null }; kids.forEach((k) => { k.parentElement = n; }); return n; };
+  const record = node('record');
+  const other = node('other-section');
+  const header = node('header');
+  const footer = node('footer');
+  const main = node('main', [other, record]);
+  const body = node('body', [header, main, footer]);
+  body.querySelectorAll = () => [];
+  body.append = () => {};
+  const g = {
+    document: {
+      getElementById: () => ({ textContent: '[]', dataset: { site: 'a/b', route: '/' } }),
+      querySelector: (s) => (s === '[data-content-path="/r/plan/basic"]' ? record : null),
+      createElement: () => ({ remove() {} }), head: { append() {} }, body, documentElement: { scrollHeight: 640 }, querySelectorAll: () => [],
+    },
+    location: { pathname: '/', hash: '#sc-only=%2Fr%2Fplan%2Fbasic' },
+    parent: { postMessage: (m, o) => posted.push([m, o]) },
+    navigator: {}, addEventListener() {}, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; }, clearTimeout() {},
+    MutationObserver: class { observe() {} disconnect() {} }, CSS: { escape: (s) => s },
+  };
+  new Function(...Object.keys(g), src)(...Object.values(g));
+  timers.filter(([, ms]) => ms < 15000).forEach(([fn]) => fn());
+  assert.equal(other.style.display, 'none');
+  assert.equal(header.style.display, 'none');
+  assert.equal(footer.style.display, 'none');
+  assert.equal(record.style.display, undefined, 'the record stays');
+  assert.equal(main.style.display, undefined, 'its containers stay');
+  assert.deepEqual(posted.at(-1), [{ scRecordHeight: 640 }, '*']);
+});

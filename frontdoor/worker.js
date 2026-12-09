@@ -77,7 +77,9 @@ async function where(url, env) {
   } while (cursor);
   const hit = whereIs(configs, site, path);
   if (!hit) return answer({ error: 'No front door page shows this record' }, 404);
-  return answer({ url: `https://${hit.host}${hit.route}?tier=preview#sc-record=${encodeURIComponent(path)}`, route: hit.route });
+  // only=1: the record alone on that page (#sc-only), else the page with the record outlined (#sc-record)
+  const mode = url.searchParams.get('only') === '1' ? 'only' : 'record';
+  return answer({ url: `https://${hit.host}${hit.route}?tier=preview#sc-${mode}=${encodeURIComponent(path)}`, route: hit.route });
 }
 
 /** Does this path belong to Edge Delivery? A configured page, or EDS code a configured page asked for. */
@@ -357,7 +359,10 @@ const paths=new Set([...document.querySelectorAll('[data-content-path]')].map((e
 const p=[],f=[],seen=new Set();v.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
 navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:v.length,p,f}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
-const showRecord=()=>{try{const m=/^#sc-record=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[1]))+'"]');if(!el)return;el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.style.scrollMarginTop='120px';el.scrollIntoView({block:'start'});}catch(e){}};
+const showRecord=()=>{try{const m=/^#sc-(record|only)=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[2]))+'"]');if(!el)return;
+if(m[1]==='only'){let a=el;while(a.parentElement){for(const s of [...a.parentElement.children])if(s!==a)s.style.display='none';if(a.parentElement===document.body)break;a=a.parentElement;}
+parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');return;}
+el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.style.scrollMarginTop='120px';el.scrollIntoView({block:'start'});}catch(e){}};
 setTimeout(showRecord,1200);setTimeout(showRecord,4000);
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
