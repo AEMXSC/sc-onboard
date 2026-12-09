@@ -321,6 +321,9 @@ const fieldOf=(b)=>(b.key?(pos.has(b.key)?'sections/'+pos.get(b.key)+'/'+b.sub:n
 const owned=(b)=>{try{return !!b.pg&&!!document.querySelector('[data-sc-key="'+CSS.escape(b.key)+'"]:not([data-sc-loose])');}catch(e){return false;}};
 const keepSite=()=>{if(site&&!document.querySelector('meta[name="sc:site"]')){const m=document.createElement('meta');m.name='sc:site';m.content=site;document.head.append(m);return true;}return false;};
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
+// a crawl selector, or one whose React-generated id (useId: new on each render) is matched by its stable ends
+const qd=(s)=>{let e=null;try{e=document.querySelector(s);}catch(x){}if(e)return e;const t=String(s||'').replace(/#([\w-]*?)_R_\w*?_(-[\w-]+)/g,'[id^="$1"][id$="$2"]');
+if(t===s)return null;try{return document.querySelector(t);}catch(x){return null;}};
 const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
 const found=()=>{const out=[];if(!want.size)return out;for(const el of document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,div,button,blockquote,figcaption,td')){
 if(el.childElementCount>8)continue;const t=n(el.textContent);const b=want.get(t);if(!b||[...el.children].some((c)=>n(c.textContent)===t))continue;out.push([el,b]);}return out;};
@@ -342,7 +345,7 @@ return idx.find((j)=>{const s=n(by.get(j).sample).slice(0,30);return s&&t.starts
 if(perm.some((j)=>j==null)||new Set(perm).size!==perm.length||perm.every((j,x)=>j===idx[x]))continue;
 plans.push({k,idx,perm,by,bs});}
 const skip=new Set(plans.flatMap((p)=>p.bs.map((x)=>x.b)));
-const leafOf=(b)=>{const s=n(b.sample).slice(0,30);const el=document.querySelector(b.dom);if(el&&n(el.textContent).startsWith(s))return el;
+const leafOf=(b)=>{const s=n(b.sample).slice(0,30);const el=qd(b.dom);if(el&&n(el.textContent).startsWith(s))return el;
 return [...document.body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,a,span,button,div,td,dd,dt,label,blockquote,figcaption')].find((e)=>n(e.textContent).startsWith(s)&&![...e.children].some((c)=>n(c.textContent).startsWith(s)))||null;};
 const reorder=()=>{let moved=false;for(const p of plans){const leaves=p.idx.map((i)=>leafOf(p.by.get(i)));if(leaves.some((l)=>!l))continue;
 let lca=leaves[0].parentElement;while(lca&&!leaves.every((l)=>lca.contains(l)))lca=lca.parentElement;if(!lca)continue;
@@ -352,7 +355,7 @@ const want=p.perm.map((j)=>roots[p.idx.indexOf(j)]);const now=[...roots].sort((a
 if(want.every((r,x)=>r===now[x]))continue;const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,x)=>c.replaceWith(want[x]));moved=true;}
 return moved;};
 const mark=()=>{let changed=keepSite();if(reorder())changed=true;const pairs=[],lost=[];
-for(const b of v.filter((x)=>x.dom&&!skip.has(x)&&!owned(x))){const el=document.querySelector(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
+for(const b of v.filter((x)=>x.dom&&!skip.has(x)&&!owned(x))){const el=qd(b.dom);if(el&&shows(el,b))pairs.push([el,b]);else lost.push(b);}
 pairs.push(...byText(lost),...found());
 for(const [el,b] of pairs){if(!el)continue;
 const t=n(el.textContent),val=b.value==null?null:String(b.value);

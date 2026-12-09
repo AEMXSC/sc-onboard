@@ -43,8 +43,10 @@ export function inventory({ annotations = [], banners = [] } = {}) {
   // A class a person chose (not CSS-in-JS, hashed or utility): stable between the server's HTML and
   // the hydrated page, where positions can shift (a placeholder that becomes a section)
   const named = (c) => /^[A-Za-z][\w-]*$/.test(c) && !/^(Mui|css-|jss|sc-|emotion-|chakra-|svelte-|astro-)|[_-][a-zA-Z0-9]{5,}$|\d{3,}/.test(c);
+  // an id a person chose; not one a framework generated (React's useId, Radix, Headless UI, React Aria)
+  const ownId = (id) => /^[A-Za-z][\w-]*$/.test(id) && !/_R_|^(radix|headlessui|react-aria|mui)-|\d{3,}/i.test(id);
   const step = (el) => {
-    if (el.id && /^[A-Za-z][\w-]*$/.test(el.id)) return `#${el.id}`;
+    if (el.id && ownId(el.id)) return `#${el.id}`;
     const tag = el.tagName.toLowerCase();
     const same = [...el.parentElement.children].filter((c) => c.tagName === el.tagName);
     const cls = [...el.classList].find((c) => named(c) && same.filter((s) => s.classList.contains(c)).length === 1);
