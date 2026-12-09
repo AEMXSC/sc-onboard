@@ -97,6 +97,8 @@ test('assemblePages (test app): one page record per bound route, its sections in
       assert.ok(def, `${page.data.route}: Studio finds the model of ${s._type}`);
       assert.equal(def.properties._type.const, s._type);
       assert.equal(def.properties._key.type, 'string');
+      assert.equal(def.properties._key.readOnly, undefined, 'an editor gives a new block its key (the form engine refuses read-only fields)');
+      assert.equal(def.properties._type.readOnly, true);
       assert.deepEqual(Object.keys(s).filter((k) => !(k in def.properties)), [], 'every field of the entry is in its model');
     }
   }
