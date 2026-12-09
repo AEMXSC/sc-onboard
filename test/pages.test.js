@@ -99,6 +99,7 @@ test('assemblePages (test app): one page record per bound route, its sections in
       assert.equal(def.properties._key.type, 'string');
       assert.equal(def.properties._key.readOnly, undefined, 'an editor gives a new block its key (the form engine refuses read-only fields)');
       assert.equal(def.properties._type.readOnly, true);
+      assert.equal(def.properties._hidden?.type, 'boolean', 'a block can be hidden on its page without deleting it');
       assert.deepEqual(Object.keys(s).filter((k) => !(k in def.properties)), [], 'every field of the entry is in its model');
     }
   }

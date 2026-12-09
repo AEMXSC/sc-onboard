@@ -152,7 +152,7 @@ function pageModel(p, defs, headings) {
       type: 'object',
       title: m.title ?? name,
       ...(m.schema.required ? { required: m.schema.required } : {}),
-      properties: { _type: { type: 'string', title: 'Type', const: name, readOnly: true }, ...m.schema.properties, _key: { type: 'string', title: 'Key' } },
+      properties: { _type: { type: 'string', title: 'Type', const: name, readOnly: true }, ...m.schema.properties, _key: { type: 'string', title: 'Key' }, _hidden: { type: 'boolean', title: 'Hidden' } },
     }];
   }));
   const own = headings ? Object.fromEntries(Object.entries(headings.schema.properties).filter(([f]) => !OWN.includes(f))) : {};

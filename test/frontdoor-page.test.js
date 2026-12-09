@@ -591,3 +591,17 @@ test('MARK marks a page binding whose section the page script couldn\'t find, an
   assert.equal(m.prop('h1.t'), 'label', 'other records are as they were');
   for (const bad of [{}, { detail: null }, { detail: { path: '/r/pages/home', data: { sections: 'x' } } }]) assert.doesNotThrow(() => m.listeners['sc:draft'](bad));
 });
+
+test('page script: a hidden block (_hidden) is out of sight but keeps its place and index; Hide on the EW toolbar asks for it', async () => {
+  const src = await script();
+  const page = homePage({ sections: [published[0], { ...published[1], _hidden: true }] });
+  page.run(src);
+  assert.equal(page.faq.style.display, 'none');
+  assert.deepEqual(marks(page.hero), [['sections/0/image', ''], ['sections/0/title', 'Built for the long haul']]);
+  page.draft('/r/pages/home', published);
+  assert.equal(page.faq.style.display, '', 'shown again');
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  hover(page, page.faq.children[0]);
+  assert.deepEqual(press(page, 'Hide'), [{ type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'hide', from: 1 }, ew]);
+});

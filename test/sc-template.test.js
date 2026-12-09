@@ -63,3 +63,9 @@ test('getPage: a missing or failing reference leaves its path; no page record is
   assert.ok(calls.every((u) => u.startsWith('https://da-sc.test/preview/')));
   assert.equal(await sc.getPage('/nowhere'), null);
 });
+
+test('visibleSections: the blocks to render, hidden ones left out, each with its index in the record (for editing marks)', () => {
+  const sections = [{ _type: 'hero', _key: 'a' }, { _type: 'faq', _key: 'b', _hidden: true }, { _type: 'cta', _key: 'c' }];
+  assert.deepEqual(sc.visibleSections(sections).map(({ section, index }) => [section._key, index]), [['a', 0], ['c', 2]]);
+  assert.deepEqual(sc.visibleSections(undefined), []);
+});
