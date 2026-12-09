@@ -23,6 +23,7 @@ found (`core/proposal.js` documents its shape).
 - New source? Write `importers/<name>.js` that returns a proposal (`emptyProposal`), add a fixture test in `test/importers.test.js`, and let `core/merge.js` add the crawl's bindings.
 - The front door's `/.sc-frontdoor/where`, its `#sc-only` / `#sc-record` addresses and the `{ scRecordHeight }` message are used by `blocks/da-form` in [aemxsc/sc-onboard-sites](https://github.com/aemxsc/sc-onboard-sites) (Experience Workspace's layout view of a record). Change them only together with that block.
 - The hosted runner's `GET /api/blocks/<org>/<site>/<model>.jpg` is public (no sign-in): `<img>` tags in EW Headless's block picker load it from `<root>/.blocks.json`. Serve only crops of the crawled app's own screenshots there, and keep its `[a-z0-9-]+` checks (`hosted/blocks.js`).
+- `core/patterns.js` (patterns: `{ _pattern, ...overrides }` merged under a pattern record) is imported by URL by EW Headless (`https://<ref>--sc-onboard--aemxsc.preview.da.live/core/patterns.js`) and copied in `templates/sc.ts`: keep it import-free, and change the merge in both (`test/sc-template.test.js` checks they agree).
 - **Never edit `core/score.js` or `examples/testbed/expected/` to make a run score better.** If the key is wrong, say so and fix it in its own commit, with why.
 - After an importer change: run the testbed in all three modes (`CONTENT_SOURCE=local|cms|cms-client`) and score each, and rerun a blind site (Contentful's marketing template is a good one). Report the numbers you got.
 

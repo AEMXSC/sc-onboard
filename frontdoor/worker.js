@@ -28,8 +28,11 @@
  *   - personalizes a page's blocks (core/personalize.js): each section is its variant for the visitor's
  *     audiences (rules on the request; ?audience=<id> for demos) before its values go into the HTML, so
  *     there is no flicker; the page script picks the same way on each draft, for the audience the editor previews
+ *   - merges the patterns a page record places (core/patterns.js: { _pattern, ...overrides }) at the edge,
+ *     read from EW as one more round of records, so the app and the page script see whole blocks
  * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable?, pages? }.
  */
+import { withPatterns } from '../core/patterns.js';
 import { audiencesOf, pickVariant, visitCookie } from '../core/personalize.js';
 
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
@@ -529,6 +532,8 @@ const bar=css(document.createElement('div'),{position:'absolute',top:'-28px',lef
 bar.append(css(btn('⠿','Drag to move',()=>{drag={from:i};}),{cursor:'grab'}),btn(name,'Select '+name,()=>post({type:'structured-content-select',index:i})),btn('↑','Move up',()=>post({type:'structured-content-action',action:'move',from:i,to:i-1}),i===0),
 btn('↓','Move down',()=>post({type:'structured-content-action',action:'move',from:i,to:i+1}),i===n-1));
 if(full)bar.append(btn('⧉','Duplicate',()=>post({type:'structured-content-action',action:'duplicate',from:i})),btn('◌','Hide',()=>post({type:'structured-content-action',action:'hide',from:i})),btn('◎','Personalize',()=>post({type:'structured-content-action',action:'personalize',from:i})));
+// patterns (EW Headless): keep this block as a pattern for other pages, or a placed one as a plain block again
+if(full){const pt=!!(last[i]&&last[i]._pattern);bar.append(btn('◇',pt?'Detach pattern':'Save as pattern',()=>post({type:'structured-content-action',action:pt?'detach':'pattern',from:i})));}
 bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:'remove',from:i})));ui.textContent='';ui.append(bar);
 if(full){const plus=btn('+','Add a block below',()=>post({type:'structured-content-action',action:'insert',to:i+1}));
 css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-50%)',pointerEvents:'auto',background:'#3b63fb',borderRadius:'50%',width:'24px',height:'24px',lineHeight:'24px',textAlign:'center',padding:'0',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});ui.append(plus);}
@@ -686,6 +691,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = tier === 'preview' ? Number(env.RECORDS_PREVIEW_BUDGET_MS) || PREVIEW_MS : Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
   const { data, late, capped } = await records(config.site, [...new Set([...bindings.map((b) => b.path), ...(page ? [page.path] : [])])], tier, budget, ctx, url.origin);
+  if (page && data[page.path]) data[page.path] = await withPatterns(data[page.path], async (paths) => (await records(config.site, paths, tier, budget, ctx, url.origin)).data);
   // personalize: each block as the visitor's audiences see it, before its values go into the HTML (no flicker)
   const audience = page && request ? audiencesOf(request, config.audiences) : null;
   if (audience && Array.isArray(data[page.path]?.sections)) {

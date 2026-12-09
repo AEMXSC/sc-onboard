@@ -106,7 +106,7 @@ export async function resolveReferences<T>(data: T, read: Read, depth = 2): Prom
       return r ? { ...r, data: await resolveReferences(r.data, read, depth - 1) } : v;
     }
     if (Array.isArray(v)) return Promise.all(v.map(walk));
-    if (v && typeof v === 'object') return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, await walk(x)])));
+    if (v && typeof v === 'object') return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, k === '_pattern' ? x : await walk(x)])));
     return v;
   };
   return (await walk(data)) as T;
@@ -132,7 +132,7 @@ export function pickVariant<T>(entry: T, audience?: string | string[] | null): T
 }
 
 /**
- * A route's page record, with the records its sections reference (two levels deep), or null. With an
+ * A route's page record, its patterns merged, with the records its sections reference (two levels deep), or null. With an
  * audience (the app works it out from the request: a cookie, a header), each block is that audience's variant.
  */
 export async function getPage<T = Record<string, unknown>>(route: string, tier: Tier = 'live', { audience = null }: { audience?: string | string[] | null } = {}): Promise<ScRecord<T> | null> {
@@ -143,9 +143,53 @@ export async function getPage<T = Record<string, unknown>>(route: string, tier: 
     if (!seen.has(path)) seen.set(path, getRecord(path, tier).catch(() => null));
     return seen.get(path)!;
   };
-  const data = page.data as Record<string, unknown>;
-  const picked = Array.isArray(data?.sections) ? { ...data, sections: data.sections.map((s) => pickVariant(s, audience)) } : data;
-  return { ...page, data: await resolveReferences(picked as T, read) };
+  const data = page.data as unknown as { sections?: Section[] };
+  const paths = patternPaths(data?.sections);
+  const found = Object.fromEntries((await Promise.all(paths.map(async (p) => [p, (await read(p))?.data] as const))).filter(([, d]) => d));
+  const merged = paths.length ? { ...data, sections: mergePatterns(data.sections, found) } : data;
+  const picked = Array.isArray(merged?.sections) ? { ...merged, sections: merged.sections.map((s) => pickVariant(s, audience)) } : merged;
+  return { ...page, data: await resolveReferences(picked as unknown as T, read) };
+}
+
+// Patterns (EW Headless): a block kept as its own record and placed on pages as { _type, _key, _pattern: '<path>',
+// ...overrides }. SC Onboard's core/patterns.js, the same (tested to agree): a field the entry leaves empty is the
+// pattern's, one the pattern locks (x-locked) always is.
+
+type Section = Record<string, unknown> & { _type?: string; _key?: string; _hidden?: boolean; _pattern?: string };
+const OWN = new Set(['_type', '_key', '_hidden', '_pattern', 'x-locked']);
+const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const emptyValue = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+
+/** The record paths a page's sections place, once each, at most 20. */
+export function patternPaths(sections: unknown): string[] {
+  const paths = (Array.isArray(sections) ? sections : []).map((s) => s?._pattern).filter((p): p is string => typeof p === 'string' && RECORD_PATH.test(p));
+  return [...new Set(paths)].slice(0, 20);
+}
+
+/** A pattern record's block: the one entry of its sections, or its data (a record of the block's own model). */
+function patternBlock(data: unknown): Record<string, unknown> | null {
+  if (!isObject(data)) return null;
+  const { sections } = data;
+  if (Array.isArray(sections) && sections.length === 1 && isObject(sections[0]) && typeof sections[0]._type === 'string') return sections[0];
+  return data;
+}
+
+/** One entry with its pattern's block merged under it. */
+export function mergePattern<T extends Section>(entry: T, block: unknown): T {
+  if (!isObject(entry) || !isObject(block)) return entry;
+  if (typeof block._type === 'string' && block._type !== entry._type) return entry;
+  const locked = new Set(Array.isArray(block['x-locked']) ? block['x-locked'].filter((f) => typeof f === 'string' && !OWN.has(f)) : []);
+  const out: Record<string, unknown> = { ...entry };
+  for (const [field, value] of Object.entries(block)) {
+    if (!OWN.has(field) && (locked.has(field) || emptyValue(entry[field]))) out[field] = structuredClone(value);
+  }
+  return out as T;
+}
+
+/** The sections with each placement merged: patterns is { path: the pattern record's data }. */
+export function mergePatterns<T extends Section>(sections: T[] | undefined, patterns: Record<string, unknown>): T[] | undefined {
+  if (!Array.isArray(sections)) return sections;
+  return sections.map((s) => (typeof s?._pattern === 'string' && patterns[s._pattern] ? mergePattern(s, patternBlock(patterns[s._pattern])) : s));
 }
 
 /**

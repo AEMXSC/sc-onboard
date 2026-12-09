@@ -64,6 +64,32 @@ test('getPage: a missing or failing reference leaves its path; no page record is
   assert.equal(await sc.getPage('/nowhere'), null);
 });
 
+test('getPage: placed patterns merged under the page\'s overrides (as core/patterns.js merges), before references are read', async () => {
+  const calls = ew({
+    '/acme/pages/home': { route: '/', sections: [
+      { _type: 'banner', _key: 'a', _pattern: '/acme/patterns/promo', title: 'Mine', cta: 'Mine too' },
+      { _type: 'banner', _key: 'b', _pattern: '/acme/patterns/promo' },
+      { _type: 'hero', _key: 'c', _pattern: '/acme/patterns/gone', title: 'Own' },
+    ] },
+    '/acme/patterns/promo': { title: 'Promo', sections: [{ _type: 'banner', _key: 'p', title: 'Sale', cta: 'Shop', author: '/acme/authors/ann', 'x-locked': ['cta'] }] },
+    '/acme/authors/ann': { name: 'Ann' },
+  });
+  const [a, b, c] = (await sc.getPage('/')).data.sections;
+  assert.deepEqual([a.title, a.cta, a._key, a._pattern], ['Mine', 'Shop', 'a', '/acme/patterns/promo'], 'an override stays; a locked field is the pattern\'s; _pattern stays a path');
+  assert.deepEqual([b.title, b.author.data.name], ['Sale', 'Ann'], 'the pattern\'s references are read too');
+  assert.equal(c.title, 'Own');
+  assert.equal(calls.filter((u) => u.endsWith('/acme/patterns/promo')).length, 1);
+
+  const core = await import('../core/patterns.js');
+  const patterns = { '/acme/patterns/promo': { title: 'Promo', sections: [{ _type: 'banner', title: 'Sale', list: ['x'], n: 0, 'x-locked': ['n', '_key'] }] }, '/acme/shared/phone': { number: '+1' } };
+  const cases = [
+    [{ _type: 'banner', _key: 'a', _pattern: '/acme/patterns/promo', title: '', list: [], n: 5, _hidden: true }],
+    [{ _type: 'hero', _pattern: '/acme/patterns/promo' }, { _type: 'phone', _pattern: '/acme/shared/phone', number: null }, { _type: 'x' }, null],
+  ];
+  for (const sections of cases) assert.deepEqual(sc.mergePatterns(sections, patterns), core.mergePatterns(sections, patterns));
+  assert.deepEqual(sc.patternPaths(cases[1]), core.patternPaths(cases[1]));
+});
+
 test('visibleSections: the blocks to render, hidden ones left out, each with its index in the record (for editing marks)', () => {
   const sections = [{ _type: 'hero', _key: 'a' }, { _type: 'faq', _key: 'b', _hidden: true }, { _type: 'cta', _key: 'c' }];
   assert.deepEqual(sc.visibleSections(sections).map(({ section, index }) => [section._key, index]), [['a', 0], ['c', 2]]);

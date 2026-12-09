@@ -515,6 +515,27 @@ test('block toolbar: SC Studio gets the actions it handles (move, delete); an ed
   assert.deepEqual(page.debug, []);
 });
 
+test('block toolbar: EW Headless can save a block as a pattern, or detach a placed one; SC Studio can\'t', async () => {
+  const src = await script();
+  const page = homePage({ sections: [published[0], { ...published[1], _pattern: '/r/patterns/faq' }] });
+  page.run(src);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  const at = { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections' };
+  hover(page, page.hero.children[0]);
+  assert.equal(button(page, 'Detach pattern'), undefined);
+  assert.deepEqual(press(page, 'Save as pattern'), [{ ...at, action: 'pattern', from: 0 }, ew]);
+  page.draft('/r/pages/home', [published[0], { ...published[1], _pattern: '/r/patterns/faq' }]);
+  hover(page, page.faq.children[0]);
+  assert.equal(button(page, 'Save as pattern'), undefined);
+  assert.deepEqual(press(page, 'Detach pattern'), [{ ...at, action: 'detach', from: 1 }, ew]);
+  const studio = homePage({ sections: published });
+  studio.run(src);
+  studio.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  hover(studio, studio.hero.children[0]);
+  assert.equal(button(studio, 'Save as pattern'), undefined);
+});
+
 test('page script: a section with no element of its own keeps its index, and is never copied', async () => {
   const src = await script();
   const config = { types: { sA: 'hero', sR: 'hero', sB: 'faq' } };
@@ -595,6 +616,24 @@ test('edge: a route without a page gets no page script', async () => {
   const fd = edge(pageConfig, { '/r/heroes/about': { title: 'About' } });
   await fd.go('/about');
   assert.doesNotMatch(fd.appended.join(''), /page\.js|sc-page/);
+});
+
+test('edge: a placed pattern is merged under the page\'s overrides (a locked field is the pattern\'s), for the values and the page script', async () => {
+  const fd = edge(pageConfig, {
+    '/r/pages/home': { sections: [{ _type: 'hero', _key: 'sA', _pattern: '/r/patterns/launch' }, { _type: 'faq', _key: 'sB', _pattern: '/r/patterns/faq', title: 'Mine' }] },
+    '/r/patterns/launch': { title: 'Launch', sections: [{ _type: 'hero', _key: 'p1', title: 'Launch week' }] },
+    '/r/patterns/faq': { title: 'FAQ', sections: [{ _type: 'faq', _key: 'p2', title: 'Ask us', 'x-locked': ['title'] }] },
+  });
+  await fd.go('/');
+  assert.deepEqual(fd.set, [['main > section.hero > h1', 'Launch week'], ['main > section.faq > h2', 'Ask us']]);
+  const embedded = JSON.parse(/<script type="application\/json" id="sc-page"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.deepEqual(embedded.sections, [
+    { _type: 'hero', _key: 'sA', _pattern: '/r/patterns/launch', title: 'Launch week' },
+    { _type: 'faq', _key: 'sB', _pattern: '/r/patterns/faq', title: 'Ask us' },
+  ]);
+  const missing = edge(pageConfig, { '/r/pages/home': { sections: [{ _type: 'hero', _key: 'sA', _pattern: '/r/patterns/gone', title: 'Own' }] } });
+  await missing.go('/');
+  assert.deepEqual(missing.set, [['main > section.hero > h1', 'Own']], 'a pattern that isn\'t there leaves the entry as it is');
 });
 
 /** MARK run on a page of the given marks: each binding's element (by dom) under a parent; `tagged` section roots exist. */
