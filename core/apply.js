@@ -11,7 +11,7 @@
  *   index     POST https://sc-api.adobeaem.workers.dev/<tier>/<org>/<site>/query.json   once per site, only when asked
  */
 import { approved, danglingReferences, validateProposal } from './proposal.js';
-import { leafKinds } from './schema-map.js';
+import { leafKinds, valuesAt } from './schema-map.js';
 import { authorOrigin, damTarget, uploadToAem } from './aem-assets.js';
 
 export const DA_ADMIN = 'https://admin.da.live';
@@ -52,11 +52,8 @@ export function modelFromHtml(html) {
 
 /** The image values of a record: [pointer, url] for image fields, list items included. */
 export function imageValues(model, data) {
-  return leafKinds(model.schema).filter(([, kind]) => kind === 'image').flatMap(([leaf]) => {
-    const [list, sub] = leaf.split('[].');
-    if (!sub) return typeof data[list] === 'string' ? [[list, data[list]]] : [];
-    return (data[list] ?? []).map((item, i) => [`${list}/${i}/${sub}`, item?.[sub]]).filter(([, v]) => typeof v === 'string');
-  }).filter(([, url]) => /^https?:\/\//.test(url));
+  return leafKinds(model.schema).filter(([, kind]) => kind === 'image').flatMap(([leaf]) => valuesAt(data, leaf))
+    .filter(([, url]) => typeof url === 'string' && /^https?:\/\//.test(url));
 }
 
 /** A file name for an image URL: its last segment, or its path as a slug, with an extension. */

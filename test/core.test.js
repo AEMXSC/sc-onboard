@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { aemAdminUrl, assetFileName, checkExisting, imageValues, missingReferences, modelFromHtml, modelToHtml, planApply, runApply } from '../core/apply.js';
 import { approved, danglingReferences, emptyProposal, slugify, validateProposal, withDecision } from '../core/proposal.js';
-import { aueType, kindOf, leafKinds, objectSchema, propertyFor } from '../core/schema-map.js';
+import { aueType, kindOf, leafKinds, objectSchema, propertyFor, valuesAt } from '../core/schema-map.js';
 import { norm, score } from '../core/score.js';
 
 const TESTBED = new URL('../examples/testbed/', import.meta.url);
@@ -74,6 +74,18 @@ test('schema-map: leafKinds lists nested list fields; aueType maps to the bridge
   assert.equal(aueType('rich-text'), 'richtext');
   assert.equal(aueType('image'), 'media');
   assert.equal(aueType('enum'), null);
+});
+
+test('schema-map: a list of several models ($defs, oneOf) lists each model\'s fields once; a $ref to nothing is an error', () => {
+  const def = (name, fields) => ({ type: 'object', properties: { _type: { type: 'string', const: name }, ...objectSchema(fields).properties } });
+  const s = {
+    type: 'object',
+    properties: { sections: { type: 'array', items: { oneOf: [{ $ref: '#/$defs/hero' }, { $ref: '#/$defs/faq' }] } } },
+    $defs: { hero: def('hero', { title: { kind: 'text' }, image: { kind: 'image' } }), faq: def('faq', { title: { kind: 'text' }, items: { kind: 'list', fields: { q: { kind: 'text' } } } }) },
+  };
+  assert.deepEqual(leafKinds(s), [['sections', 'list'], ['sections[]._type', 'text'], ['sections[].title', 'text'], ['sections[].image', 'image'], ['sections[].items', 'list'], ['sections[].items[].q', 'text']]);
+  assert.deepEqual(valuesAt({ sections: [{ items: [{ q: 'a' }, { q: 'b' }] }, { title: 't' }] }, 'sections[].items[].q'), [['sections/0/items/0/q', 'a'], ['sections/0/items/1/q', 'b']]);
+  assert.throws(() => leafKinds({ ...s, $defs: { hero: s.$defs.hero } }), /#\/\$defs\/faq/);
 });
 
 test('proposal: a perfect proposal is valid; broken ones say why', () => {

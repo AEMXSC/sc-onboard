@@ -9,7 +9,7 @@
  *              [--sanity-project <id> [--sanity-dataset production]]   (SANITY_TOKEN only for a private dataset)
  *              With no CMS, the content JSON the app fetches in the browser is read automatically.
  *              [--stardust <folder>]   names from a Stardust run (/stardust:extract --prep, /stardust:direct --prep) in <folder>
- *              [--no-review] [--model sonnet]
+ *              [--no-review] [--model sonnet] [--assemble]   (page builder: one page record per page, its sections in order)
  *   sc-onboard score <run> --key <answer-key.json>
  *   sc-onboard apply <run> [--write] [--assets ew|aem|keep] [--aem-repo author-pX-eY.adobeaemcloud.com] [--no-publish] [--build-index] [--overwrite]
  *              (AEM Assets: AEM_TOKEN, and the repository from --aem-repo or the site's aem.repositoryId)
@@ -39,7 +39,7 @@ async function main() {
     else if (opt('contentstack-env')) cms = { kind: 'contentstack', environment: opt('contentstack-env'), apiKey: env.CONTENTSTACK_API_KEY, token: env.CONTENTSTACK_TOKEN, baseUrl: opt('contentstack-url') };
     else if (opt('sanity-project')) cms = { kind: 'sanity', projectId: opt('sanity-project'), dataset: opt('sanity-dataset'), token: env.SANITY_TOKEN };
     const { run } = await runOnboarding({
-      url: target, site: opt('site'), name: opt('name'), root: opt('root'), pages: opt('pages'), cms, review: !flag('no-review'), model: opt('model'), stardust: opt('stardust'),
+      url: target, site: opt('site'), name: opt('name'), root: opt('root'), pages: opt('pages'), cms, review: !flag('no-review'), model: opt('model'), stardust: opt('stardust'), assemble: flag('assemble'),
     }, { log: (l) => console.log(l) });
     console.log(`\n${formatReadability(run.readability.before)}`);
     console.log(`\nAI cost: $${run.cost.aiUsd.toFixed(4)} · ${(run.timings.total / 1000).toFixed(0)}s · ${run.counts.pages} pages`);

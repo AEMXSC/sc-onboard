@@ -4,7 +4,7 @@
  *   GET  /api/health                     up, and can it review with Claude
  *   GET  /api/settings                   what's connected (hosted: the EW session, Claude, GitHub App)
  *   GET  /api/runs                       every run, newest first
- *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite? }
+ *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite?, assemble? }
  *   GET  /api/runs/:name                 run.json, with the front door's errors and coverage per page
  *   GET  /api/runs/:name/proposal        proposal.json
  *   PUT  /api/runs/:name/decisions       { id, decision }
