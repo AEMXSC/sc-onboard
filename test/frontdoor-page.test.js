@@ -435,6 +435,21 @@ test('block drag: the toolbar\'s handle drags a block; a line shows where it lan
   assert.equal(page.parent.posted.length, sent, 'dropped where it was: nothing to move');
 });
 
+test('block drag: the drop goes by the block under the pointer, not the list order (an app\'s grid can place blocks out of order)', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  // the FAQ (index 1) shows above the hero (index 0)
+  page.faq.getBoundingClientRect = () => ({ top: 0, left: 0, width: 300, height: 100, bottom: 100, right: 300 });
+  page.hero.getBoundingClientRect = () => ({ top: 200, left: 0, width: 300, height: 100, bottom: 300, right: 300 });
+  page.run(src);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  hover(page, page.hero.children[0]);
+  button(page, 'Drag to move').fire('pointerdown');
+  page.body.fire('pointerup', { clientY: 80 });
+  assert.deepEqual(page.parent.posted.at(-1)[0], { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'move', from: 0, to: 1 }, 'below the FAQ: after it in the list');
+});
+
 test('block toolbar: crossing another block on the way to the toolbar doesn\'t move it', async () => {
   const src = await script();
   const page = homePage({ sections: published });
