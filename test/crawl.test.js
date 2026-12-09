@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { CONSENT_BANNERS, crawl, inventory, markChanging } from '../core/crawl.js';
+import { CONSENT_BANNERS, crawl, hideBanners, inventory, markChanging } from '../core/crawl.js';
 
 // just enough DOM for inventory(): elements holding text or children; selectors of tags, #id,
 // .class, [attr] and [attr="v"], comma lists and descendants
@@ -57,6 +57,24 @@ test('inventory: text inside consent banners is never content', () => {
   const texts = (inv) => inv.elements.map((e) => e.text);
   assert.deepEqual(texts(inventory({ banners: CONSENT_BANNERS })), ['Ridgeline Outfitters', 'Gear for the long way round']);
   assert.equal(texts(inventory()).length, 5, 'without the banners listed, their text is read');
+});
+
+test('hideBanners: listed banners and fixed overlays that read like a consent notice are hidden; the page and other fixed bars are not', () => {
+  const style = () => ({ props: {}, setProperty(k, v) { this.props[k] = v; } });
+  const at = (el) => Object.assign(el, { style: style() });
+  const listed = at(new El('div', { class: 'cky-consent-container' }, [at(new El('p', {}, 'This site uses cookies'))]));
+  const ccpa = at(new El('div', { class: 'notice' }, [at(new El('p', {}, 'We collect, record, and share data for ad targeting, analytics')), at(new El('button', {}, 'X'))]));
+  const header = at(new El('header', { class: 'nav' }, [at(new El('a', {}, 'Pricing'))]));
+  const hero = at(new El('section', { class: 'hero' }, [at(new El('h1', {}, 'Our privacy promise and cookies policy'))]));
+  const body = at(new El('body', {}, [listed, ccpa, header, hero]));
+  const fixed = new Set([ccpa, header]);
+  Object.assign(globalThis, {
+    document: { body, querySelectorAll: (s) => body.querySelectorAll(s) },
+    getComputedStyle: (el) => ({ position: fixed.has(el) ? 'fixed' : 'static' }),
+  });
+  assert.equal(hideBanners(CONSENT_BANNERS), 2);
+  const shown = (el) => el.style.props.display !== 'none';
+  assert.deepEqual([listed, ccpa, header, hero].map(shown), [false, false, true, true]);
 });
 
 test('markChanging: text that changed in place and is gone from the page is changing; text that only moved is not', () => {
