@@ -67,14 +67,33 @@ export function kindOf(prop = {}) {
   return 'text';
 }
 
-/** Every leaf field of a schema as [pointer, kind]; list items as "items[].question". Lists also list themselves. */
-export function leafKinds(schema, prefix = '') {
+/**
+ * Every leaf field of a schema as [pointer, kind]; list items as "items[].question". Lists also list themselves.
+ * A list of several models (items: { oneOf: [{ $ref: '#/$defs/hero' }…] }, a page's sections) lists each
+ * model's fields once ("sections[].title"); a $ref to no $defs entry throws.
+ */
+export function leafKinds(schema, prefix = '', root = schema) {
   return Object.entries(schema?.properties ?? {}).flatMap(([name, prop]) => {
     const pointer = `${prefix}${name}`;
     const kind = kindOf(prop);
     if (kind !== 'list') return [[pointer, kind]];
-    return [[pointer, 'list'], ...leafKinds(prop.items, `${pointer}[].`)];
+    const variants = Array.isArray(prop.items?.oneOf) ? prop.items.oneOf.map(({ $ref }) => {
+      const def = root?.$defs?.[String($ref ?? '').split('/').pop()];
+      if (!def) throw new Error(`${pointer}: "${$ref}" is not in $defs`);
+      return def;
+    }) : [prop.items];
+    const seen = new Set();
+    return [[pointer, 'list'], ...variants.flatMap((v) => leafKinds(v, `${pointer}[].`, root))
+      .filter(([p, k]) => !seen.has(`${p}|${k}`) && seen.add(`${p}|${k}`))];
   });
+}
+
+/** The values at a leaf pointer of leafKinds ("sections[].items[].image"), as [data pointer, value]. */
+export function valuesAt(data, leaf) {
+  const [head, ...rest] = String(leaf).split('[].');
+  if (!rest.length) return data?.[head] === undefined ? [] : [[head, data[head]]];
+  const list = data?.[head];
+  return Array.isArray(list) ? list.flatMap((item, i) => valuesAt(item, rest.join('[].')).map(([p, v]) => [`${head}/${i}/${p}`, v])) : [];
 }
 
 /** How Studio's bridge edits a kind in place: data-aue-type, or null (edited in the panel). */

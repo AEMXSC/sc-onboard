@@ -1,6 +1,7 @@
 /*
  * One onboarding run, start to finish, wherever it runs (isomorphic):
- *   crawl → import (the pages, plus content JSON the app fetches in the browser) → consolidate → review → proposal
+ *   crawl → import (the pages, plus content JSON the app fetches in the browser) → consolidate → review
+ *   → assemble pages (only when asked: o.assemble) → proposal
  * What it runs on comes in:
  *   crawl(url, { maxRoutes, log, store })   core/crawl.js with a browser (Playwright, or Browser Rendering)
  *   store.put(name, data)                   the run's files (a folder, or R2)
@@ -11,6 +12,7 @@
  */
 import { consolidate, modelCounts } from './consolidate.js';
 import { mergeImports } from './merge.js';
+import { assemblePages } from './pages.js';
 import { slugify, validateProposal } from './proposal.js';
 import { readability } from './readability.js';
 import { importDom } from '../importers/dom.js';
@@ -61,7 +63,27 @@ export function runOptions(input, { org = 'aemxsc' } = {}) {
     repo: input.repo ? String(input.repo).trim() : null,
     appDir: input.appDir ? String(input.appDir).trim().replace(/^\/+/, '') : '.',
     createSite: Boolean(input.createSite),
+    assemble: Boolean(input.assemble),
   };
+}
+
+/**
+ * Page assembly (the `assemble` option): one page record per page, its sections in order. An assembly that
+ * fails, or whose result isn't valid, is left out, as consolidation is. Returns the proposal to go on with.
+ */
+async function assemble(proposal, cap, { run, note }) {
+  try {
+    const a = assemblePages(proposal, { capture: cap });
+    const errors = validateProposal(a.proposal);
+    if (errors.length) throw new Error(errors[0]);
+    const pages = (a.proposal.pages ?? []).map((x) => ({ route: x.route, path: x.path, sections: a.proposal.records.find((r) => r.path === x.path).data.sections.length }));
+    run.assembly = { pages, changes: a.changes };
+    await note(`Assembled ${pages.length} pages, ${pages.reduce((n, x) => n + x.sections, 0)} sections embedded`);
+    return a.proposal;
+  } catch (e) {
+    await note(`Page assembly skipped: ${e.message}`);
+    return proposal;
+  }
 }
 
 /** Runs one onboarding. Returns { run, proposal }; run.json is saved as it goes (screens poll it). */
@@ -130,6 +152,7 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
         }
       });
     }
+    if (o.assemble) proposal = await assemble(proposal, cap, { run, note });
     const errors = validateProposal(proposal);
     if (errors.length) throw new Error(`The proposal isn't valid:\n- ${errors.join('\n- ')}`);
     await store.put('proposal.json', JSON.stringify(proposal, null, 1));

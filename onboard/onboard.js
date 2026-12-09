@@ -552,7 +552,7 @@ async function start(e) {
   const v = (n) => f[n].value.trim();
   const input = {
     url: v('url'), site: v('site') || undefined, root: v('root') || undefined, pages: Number(f.pages.value), review: f.review.checked,
-    createSite: f.newSite.checked, repo: v('repo') || undefined, appDir: v('appDir') || undefined,
+    createSite: f.newSite.checked, repo: v('repo') || undefined, appDir: v('appDir') || undefined, assemble: f.assemble.checked,
   };
   $('start-status').className = 'status';
   $('start-status').textContent = 'Starting…';

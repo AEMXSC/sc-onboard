@@ -98,6 +98,9 @@ function hasDetailPage(p, records) {
   });
 }
 
+/** Is a model an entity collection (shared content: posts, authors, plans…): named for one, or its records have their own pages. */
+export const isEntity = (p, m) => Boolean(entityOf(m.name)) || hasDetailPage(p, p.records.filter((r) => r.model === m.name));
+
 /** A record's text values, as a reader sees them (no URLs, no paths). */
 const texts = (v) => (typeof v === 'string' ? [v.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()].filter((s) => s && !/^(https?:|tel:|mailto:|\/)/.test(s))
   : v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []);

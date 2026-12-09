@@ -28,19 +28,29 @@ export function knownTexts(p, routes) {
   return [...byText.values()].filter(Boolean);
 }
 
-/** { origin, site, routes: { route: [{ selector, path, field, aue, label }] }, known: [{ text, path, field }] } */
+/**
+ * { origin, site, routes: { route: [{ selector, path, field, aue, label }] }, known: [{ text, path, field }],
+ *   pages?: { route: { path, keys, types, templates } } }
+ * A page record's section bindings also carry their section's key and the field under it (key, sub), so the
+ * edge finds the value wherever an author moved the section, and pg: the page script marks them, not MARK.
+ */
 export function frontdoorConfig(proposal, { origin, edsRoutes = [] } = {}) {
   const p = approved(proposal);
   const titles = new Map(p.models.flatMap((m) => Object.entries(m.schema.properties).map(([f, prop]) => [`${m.name}.${f}`, prop.title ?? f])));
-  const modelOf = new Map(p.records.map((r) => [r.path, r.model]));
+  const records = new Map(p.records.map((r) => [r.path, r]));
+  const pages = Object.fromEntries((p.pages ?? []).filter((x) => records.has(x.path))
+    .map(({ route, path, keys, types, templates }) => [route, { path, keys, types, templates }]));
   const routes = {};
   for (const b of p.bindings) {
+    const section = /^sections\/(\d+)\/(.+)$/.exec(b.field);
+    const key = section && pages[b.route]?.path === b.path ? records.get(b.path).data.sections?.[section[1]]?._key : null;
     (routes[b.route] ??= []).push({
       // the element in the server's HTML (what the edge rewrites); else the hydrated page's selector
       selector: b.ssr ?? b.selector, path: b.path, field: b.field, aue: b.aue ?? null,
       // the same element in the hydrated page (React re-renders and drops edge markup), and what it showed
       dom: b.selector, sample: String(b.sample ?? '').slice(0, 80),
-      label: titles.get(`${modelOf.get(b.path)}.${String(b.field).split('/')[0]}`) ?? b.field,
+      label: titles.get(`${records.get(b.path)?.model}.${String(b.field).split('/')[0]}`) ?? b.field,
+      ...(key ? { key, sub: section[2], ...(pages[b.route].keys[key] ? { pg: true } : {}) } : {}),
     });
   }
   return {
@@ -50,6 +60,7 @@ export function frontdoorConfig(proposal, { origin, edsRoutes = [] } = {}) {
     known: knownTexts(p, routes),
     // Edge Delivery side by side, on the same domain: these paths come from the site's aem.live
     eds: { origin: `https://main--${p.site.site}--${p.site.org}.aem.live`, routes: edsRoutes },
+    ...(Object.keys(pages).length ? { pages } : {}),
   };
 }
 

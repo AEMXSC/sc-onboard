@@ -16,11 +16,14 @@
  *                                               aue: text|richtext|media, or null (edited in the panel)
  *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot, follows? }],
  *                                               follows: a split list's item model goes with its parent model's decision
+ *   pages?: [{ route, path, keys, types, templates }]
+ *                                               only after page assembly (core/pages.js): where each page record's
+ *                                               sections are on the page, for the front door; never written by Apply
  * }
  *
  * No credentials ever go in a proposal: it is saved to Experience Workspace and shown to authors.
  */
-import { leafKinds } from './schema-map.js';
+import { leafKinds, valuesAt } from './schema-map.js';
 
 export const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
@@ -64,11 +67,8 @@ function hasPointer(data, pointer) {
 
 /** The record paths a record's data references (reference fields, in list items too). */
 function references(model, data) {
-  return leafKinds(model.schema).filter(([, kind]) => kind === 'reference').flatMap(([leaf]) => {
-    const [list, sub] = leaf.split('[].');
-    if (!sub) return [data?.[list]];
-    return Array.isArray(data?.[list]) ? data[list].map((item) => item?.[sub]) : [];
-  }).filter((v) => typeof v === 'string' && v);
+  return leafKinds(model.schema).filter(([, kind]) => kind === 'reference').flatMap(([leaf]) => valuesAt(data, leaf).map(([, v]) => v))
+    .filter((v) => typeof v === 'string' && v);
 }
 
 /**
@@ -79,7 +79,7 @@ function references(model, data) {
  */
 function secretKeys(value, path = '') {
   if (!value || typeof value !== 'object') return [];
-  const content = /^models\.\d+\.(schema|fieldSources)\.|^records\.\d+\.data\./.test(path);
+  const content = /^models\.\d+\.(schema|fieldSources)\.|^records\.\d+\.data\.|^pages\.\d+\.templates\./.test(path);
   return Object.entries(value).flatMap(([k, v]) => {
     const named = SECRET.test(k);
     const hit = SECRET_ALWAYS.test(k) || (named && (!content || (typeof v === 'string' && KEY_LIKE.test(v))));
