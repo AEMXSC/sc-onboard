@@ -78,6 +78,11 @@ function homePage({ sections, siblings = true, config: more = {} } = {}) {
     sections: sections ?? null,
     ...more,
   };
+  return { main, hero, faq, products, ...harness(body, config) };
+}
+
+/** The page script's world: a body, its config in #sc-page, and the window's listeners and timers. */
+function harness(body, config) {
   const data = new El('script', 'script#sc-page', { text: JSON.stringify(config) });
   const listeners = {};
   const timers = [];
@@ -91,7 +96,7 @@ function homePage({ sections, siblings = true, config: more = {} } = {}) {
     createElement: (t) => new El(t, t),
   };
   return {
-    body, main, hero, faq, products, listeners, timers, debug,
+    body, listeners, timers, debug,
     run: (src) => {
       const g = {
         document, CSS: { escape: (s) => s }, console: { debug: (m) => debug.push(m) },
@@ -228,10 +233,9 @@ test('page script: sections whose crawl selectors don\'t match are found from th
   // what MARK leaves on the fields it found by their text
   const h1 = page.hero.children[1].children[0];
   const h2 = page.faq.children[0];
-  for (const [el, key, sub, i] of [[h1, 'sA', 'title', 0], [h2, 'sB', 'title', 1]]) {
-    Object.entries({ 'data-sc-sec': key, 'data-sc-sub': sub, 'data-sc-aue': 'text', 'data-aue-prop': `sections/${i}/${sub}`, 'data-aue-type': 'text' }).forEach(([a, v]) => el.setAttribute(a, v));
-    el.parentElement.setAttribute('data-content-path', '/r/pages/home');
-  }
+  labelled(h1, 'sA', 'title', 0);
+  labelled(h2, 'sB', 'title', 1);
+  labelled(page.faq.children[1].children[1], 'sB', 'guide', 1);
   page.run(src);
   assert.equal(page.hero.getAttribute('data-sc-key'), 'sA', 'the section around its fields, up to its own container');
   assert.ok(page.hero.hasAttribute('data-sc-loose'));
@@ -250,10 +254,76 @@ test('page script: sections whose crawl selectors don\'t match are found from th
   const copy = page.main.children.find((c) => c.getAttribute('data-sc-key') === 'sN');
   assert.ok(copy, 'a new FAQ: a copy of this page\'s FAQ (no template from the crawl)');
   assert.ok(!copy.hasAttribute('data-sc-loose'));
-  assert.deepEqual(marks(copy), [['sections/1/title', 'More questions']]);
+  assert.deepEqual(marks(copy), [['sections/1/title', 'More questions'], ['sections/1/guide', '']], 'a field the entry doesn\'t have is emptied in a copy');
   assert.ok(![...copy.walk()].some((e) => e.hasAttribute('data-sc-sec')), 'the copy isn\'t taken for the original');
   assert.equal(page.faq.style.display, '');
   assert.deepEqual(page.debug, []);
+});
+
+/** MARK's labels on a field it found by text (what page.js reads to find a loose section). */
+function labelled(el, key, sub, i, aue = 'text') {
+  Object.entries({ 'data-sc-sec': key, 'data-sc-sub': sub, 'data-sc-aue': aue, 'data-aue-prop': `sections/${i}/${sub}`, 'data-aue-type': aue }).forEach(([a, v]) => el.setAttribute(a, v));
+  el.parentElement.setAttribute('data-content-path', '/r/pages/home');
+}
+
+test('page script: a loose section never grows over content of its own: no main, or an extra wrapper', async () => {
+  const src = await script();
+  const config = { path: '/r/pages/home', keys: {}, types: { sA: 'hero' }, templates: {}, own: {}, sections: [{ _type: 'hero', _key: 'sA', title: 'Hi' }] };
+  for (const layout of ['no main', 'wrapper in main']) {
+    const h1 = new El('h1', 'h1', { text: 'Hi' });
+    const icon = new El('svg', 'svg');
+    const copy = new El('div', 'div.copy', {}, [h1]);
+    const hero = new El('div', 'div.hero', {}, [icon, copy]);
+    const grid = new El('div', 'div.grid', {}, [new El('p', 'p', { text: 'Products' })]);
+    const pageDiv = new El('div', 'div.page', {}, [hero, grid]);
+    const app = layout === 'no main'
+      ? new El('div', 'div#root', {}, [new El('header', 'header', { text: 'Nav' }), pageDiv, new El('footer', 'footer', { text: '©' })])
+      : new El('main', 'main', {}, [pageDiv]);
+    const h = harness(new El('body', 'body', {}, [app]), config);
+    labelled(h1, 'sA', 'title', 0);
+    h.run(src);
+    assert.equal(hero.getAttribute('data-sc-key'), 'sA', `${layout}: up through wrappers whose other children are decoration, no further`);
+    h.draft('/r/pages/home', []);
+    assert.equal(hero.style.display, 'none');
+    assert.deepEqual([pageDiv, grid, app].map((e) => e.style.display), [undefined, undefined, undefined], `${layout}: nothing else is hidden`);
+  }
+});
+
+test('page script: a loose section is as deep as the crawl saw it: its fields\' paths inside it, when they agree', async () => {
+  const src = await script();
+  const h1 = new El('h1', 'h1', { text: 'Hi' });
+  const p = new El('p', 'p', { text: 'Sub' });
+  const copy = new El('div', 'div.copy', {}, [h1, p]);
+  const hero = new El('div', 'div.hero', {}, [new El('div', 'div.demo', { text: 'Transcript 0:02' }), copy]);
+  const grid = new El('div', 'div.grid', {}, [new El('p', 'p', { text: 'Products' })]);
+  const own = { sA: { fields: { title: 'div.copy > h1', text: 'div.copy > p' }, aue: { title: 'text', text: 'text' } } };
+  const config = { path: '/r/pages/home', keys: { sA: 'nowhere' }, types: { sA: 'hero' }, templates: {}, own, sections: [{ _type: 'hero', _key: 'sA', title: 'Hi', text: 'Sub' }] };
+  const h = harness(new El('body', 'body', {}, [new El('main', 'main', {}, [new El('div', 'div.page', {}, [hero, grid])])]), config);
+  labelled(h1, 'sA', 'title', 0);
+  labelled(p, 'sA', 'text', 0);
+  h.run(src);
+  assert.equal(hero.getAttribute('data-sc-key'), 'sA', 'two levels above its fields, its demo panel included');
+  const odd = harness(new El('body', 'body', {}, [new El('main', 'main', {}, [new El('div', 'div.page', {}, [new El('div', 'div.hero', {}, [new El('div', 'div.copy', {}, [new El('h1', 'h1', { text: 'Hi' })])]), new El('p', 'p', { text: 'Sub' })])])]), config);
+  const [h1b] = odd.body.querySelectorAll('h1');
+  labelled(h1b, 'sA', 'title', 0);
+  labelled(odd.body.querySelectorAll('p')[0], 'sA', 'text', 0);
+  odd.run(src);
+  assert.deepEqual(odd.body.querySelectorAll('[data-sc-key]').map((e) => e.sel), ['div.page'], 'paths that disagree: their common ancestor (nothing else in it)');
+});
+
+test('page script: a copy of a section found by its selectors is filled by its template, never with the original\'s labels or index', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  // MARK runs first, before the page script claims the sections: it labels their fields too
+  labelled(page.hero.children[1].children[0], 'sA', 'title', 0);
+  labelled(page.hero.children[0], 'sA', 'imageAlt', 0);
+  page.run(src);
+  page.draft('/r/pages/home', [published[0], { _type: 'hero', _key: 'sN', image: 'https://ew/new.jpg', title: 'New' }, published[1]]);
+  const copy = page.main.children[1];
+  assert.equal(copy.getAttribute('data-sc-key'), 'sN');
+  assert.equal(copy.children[0].getAttribute('src'), 'https://ew/new.jpg');
+  assert.deepEqual(marks(copy), [['sections/1/image', ''], ['sections/1/title', 'New']]);
+  assert.ok(![...copy.walk()].some((e) => e.hasAttribute('data-sc-sub')));
 });
 
 test('page script: a section with no element of its own keeps its index, and is never copied', async () => {

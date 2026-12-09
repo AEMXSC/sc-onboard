@@ -424,16 +424,23 @@ const unmark=(root)=>{for(const el of [root,...root.querySelectorAll('[data-aue-
 if(f&&f.indexOf('sections/')===0){el.removeAttribute('data-aue-prop');el.removeAttribute('data-aue-type');el.removeAttribute('data-aue-label');}}};
 const other=(e,k)=>[...e.querySelectorAll('[data-sc-sec]')].some((x)=>x.getAttribute('data-sc-sec')!==k)||[...e.querySelectorAll('[data-sc-key]')].some((x)=>x.getAttribute('data-sc-key')!==k)
 ||[...e.querySelectorAll('[data-content-path]')].some((x)=>x.getAttribute('data-content-path')!==path);
+const big=(e)=>!e||e===document.body||e.parentElement===document.body||e.tagName==='MAIN'||['main','header','footer','nav'].some((t)=>e.querySelector(t));
 const loose=(k)=>{const fs=[...document.querySelectorAll('[data-sc-sec="'+CSS.escape(k)+'"]')].filter((e)=>!e.closest('[data-sc-clone]'));if(!fs.length)return null;
-let a=fs[0];while(a&&!fs.every((f)=>a.contains(f)))a=a.parentElement;if(!a||a===document.body||a.getAttribute('data-sc-key')||other(a,k))return null;
-for(let up=0;up<3;up+=1){const pa=a.parentElement;if(!pa||pa===document.body||pa.tagName==='MAIN'||pa.getAttribute('data-sc-key')||other(pa,k))break;a=pa;}return a;};
+const ok=(e)=>!big(e)&&!e.getAttribute('data-sc-key')&&!other(e,k)&&fs.every((f)=>e.contains(f));
+// as deep as the crawl saw it: each field's path inside its section (own), when they all agree
+const rel=(own[k]&&own[k].fields)||{};let deep=null,agree=true;
+for(const f of fs){const r=rel[f.getAttribute('data-sc-sub')];if(typeof r!=='string')continue;let e=f;for(let s=r?r.split(' > ').length:0;s>0&&e;s-=1)e=e.parentElement;if(!e||(deep&&deep!==e)){agree=false;break;}deep=e;}
+if(agree&&deep&&ok(deep))return deep;
+let a=fs[0];while(a&&!fs.every((f)=>a.contains(f)))a=a.parentElement;if(!a||!ok(a))return null;
+// up through wrappers whose other children are decoration (no text): never over content of its own
+for(let up=0;up<3;up+=1){const pa=a.parentElement;if(big(pa)||pa.getAttribute('data-sc-key')||other(pa,k)||[...pa.children].some((c)=>c!==a&&String(c.textContent||'').trim()!==''))break;a=pa;}return a;};
 const fill=(fe,f,ty,x,i,clone)=>{const v=at(x.e,f);const has=typeof v==='string'||typeof v==='number';
 if(fe.tagName==='IMG'){if(ty==='media'){if(has&&fe.getAttribute('src')!==String(v)){fe.setAttribute('src',String(v));fe.removeAttribute('srcset');}}
 else{if((has||clone)&&fe.getAttribute('alt')!==(has?String(v):''))fe.setAttribute('alt',has?String(v):'');return;}}
 else if(has||clone){const s=has?plain(v):'';if(!same(fe.textContent,s))fe.textContent=s;}
 fe.setAttribute('data-aue-prop','sections/'+i+'/'+f);fe.setAttribute('data-aue-type',ty);fe.setAttribute('data-aue-label',f.split('/').pop());};
-const find=()=>{const els=new Map();for(const k of Object.keys(types)){let el=tagged(k);if(!el&&keys[k]){el=q(keys[k]);if(el&&el.getAttribute('data-sc-key'))el=null;if(el)el.setAttribute('data-sc-key',k);}
-if(!el){el=loose(k);if(el){el.setAttribute('data-sc-key',k);el.setAttribute('data-sc-loose','');}}if(el)els.set(k,el);}
+const find=()=>{const els=new Map();for(const k of Object.keys(types)){let el=tagged(k);if(!el&&keys[k]){el=q(keys[k]);if(el&&el.getAttribute('data-sc-key'))el=null;if(el)el.setAttribute('data-sc-key',k);}if(el)els.set(k,el);}
+for(const k of Object.keys(types)){if(els.has(k))continue;const el=loose(k);if(el){el.setAttribute('data-sc-key',k);el.setAttribute('data-sc-loose','');els.set(k,el);}}
 for(const el of document.querySelectorAll('[data-sc-clone]'))els.set(el.getAttribute('data-sc-key'),el);return els;};
 const apply=(sections)=>{if(!Array.isArray(sections))return;const seen=new Set();
 const list=sections.map((e,i)=>{let k=e&&typeof e._key==='string'&&e._key?e._key:'sc-new-'+i;if(seen.has(k))k=k+'~'+i;seen.add(k);
@@ -448,16 +455,18 @@ for(const a of p.add){if(types[a.k])continue;const t=tpl[a.t];let src=t&&(tagged
 if(!src)for(const [k,e] of els)if(types[k]===a.t&&!e.hasAttribute('data-sc-clone')){src=e;break;}
 if(!src){console.debug('sc page: no '+a.t+' section on this page to copy');continue;}
 const c=src.cloneNode(true);for(const e of [c,...c.querySelectorAll('[data-sc-sec]')])e.removeAttribute('data-sc-sec');c.removeAttribute('data-sc-loose');
+// a copy of a section found by text is filled by MARK's labels; any other by its template (labels dropped)
+if(src.hasAttribute('data-sc-loose'))c.setAttribute('data-sc-loose-copy','');else for(const e of [c,...c.querySelectorAll('[data-sc-sub]')]){e.removeAttribute('data-sc-sub');e.removeAttribute('data-sc-aue');}
 c.removeAttribute('data-sc-hidden');c.style.display='';c.setAttribute('data-sc-key',a.k);c.setAttribute('data-sc-clone','');c.setAttribute('data-sc-type',String(a.t));
 const prev=a.after&&els.get(a.after),next=a.before&&els.get(a.before);if(prev)prev.after(c);else if(next)next.before(c);else src.after(c);els.set(a.k,c);}
 const rs=list.map((x)=>els.get(x.k)).filter(Boolean);const now=[...rs].sort(cmp);
 if(rs.some((r,i)=>r!==now[i])){if(!rs.some((r)=>rs.some((o)=>o!==r&&o.contains(r)))){const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,i)=>c.replaceWith(rs[i]));}
 else console.debug('sc page: one section is inside another; their order is left as it is');}
 list.forEach((x,i)=>{const el=els.get(x.k);if(!el)return;const clone=el.hasAttribute('data-sc-clone');
-el.setAttribute('data-content-path',path);
+el.setAttribute('data-content-path',path);unmark(el);
 // found by text (MARK labelled its fields), or a copy of such a section: its fields by those labels
-if(el.hasAttribute('data-sc-loose')||(clone&&el.querySelector('[data-sc-sub]'))){for(const fe of [el,...el.querySelectorAll('[data-sc-sub]')]){const f=fe.getAttribute('data-sc-sub'),ty=fe.getAttribute('data-sc-aue');if(f&&ty)fill(fe,f,ty,x,i,clone);}return;}
-const t=(!clone&&own[x.k])||tpl[x.t];unmark(el);if(!t)return;
+if(el.hasAttribute('data-sc-loose')||el.hasAttribute('data-sc-loose-copy')){for(const fe of [el,...el.querySelectorAll('[data-sc-sub]')]){const f=fe.getAttribute('data-sc-sub'),ty=fe.getAttribute('data-sc-aue');if(f&&ty)fill(fe,f,ty,x,i,clone);}return;}
+const t=(!clone&&own[x.k])||tpl[x.t];if(!t)return;
 for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&&t.aue[f];if(fe&&ty)fill(fe,f,ty,x,i,clone);}});
 const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
 const run=(s)=>{try{apply(s);}catch(e){try{console.debug('sc page: '+(e&&e.message));}catch(x){}}};
