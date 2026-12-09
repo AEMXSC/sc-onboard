@@ -504,7 +504,7 @@ for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&
 if(cur)show(cur);busy=false;empty();offer();
 const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
 // the block toolbar, for an editor (SC Studio or EW Headless) that framed this page and spoke to it
-let order=[],editor=null,cur=null,ui=null,busy=false,notes=[];
+let order=[],editor=null,cur=null,ui=null,busy=false,notes=[],mode='edit';
 const EDITOR=/^https:\/\/[a-z0-9-]+--(sc-studio|ew-headless)--aemxsc\.(preview\.da\.live|aem\.(page|live))$/;
 // an action waits for the editor's next draft (or 2 s): a second press would act on a stale index
 const post=(m)=>{try{if(!editor||busy)return;if(m.type==='structured-content-action'){busy=true;setTimeout(()=>{busy=false;},2000);}parent.postMessage(Object.assign({path,pointer:'/data/sections'},m),editor);}catch(e){}};
@@ -520,7 +520,7 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{css(r,{transition:'transfor
 const hide=()=>{cur=null;if(ui)ui.style.display='none';};
 // a page with no blocks, in EW Headless: a place to add the first one
 let blank=null;
-const empty=()=>{try{if(order.length||!/--ew-headless--/.test(editor||'')){if(blank){blank.remove();blank=null;}return;}if(blank)return;
+const empty=()=>{try{if(order.length||mode==='preview'||!/--ew-headless--/.test(editor||'')){if(blank){blank.remove();blank=null;}return;}if(blank)return;
 blank=css(btn('+ Add a block','Add a block',()=>post({type:'structured-content-action',action:'insert',to:0})),{position:'fixed',left:'50%',top:'40%',transform:'translateX(-50%)',zIndex:'2147483646',background:'#3b63fb',padding:'10px 18px',borderRadius:'8px',boxShadow:'0 2px 12px rgb(0 0 0 / 25%)'});
 blank.setAttribute('data-sc-ui','');document.body.append(blank);}catch(e){}};
 // which blocks this page can show (one of it is here to copy): the editor offers only those to its AI
@@ -547,14 +547,17 @@ css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-5
 place();}catch(e){}};
 // hover intent: moving to another block waits a moment, so the pointer can reach this block's toolbar
 let pend=0;
-document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t||!t.closest)return;clearTimeout(pend);if(t.closest('[data-sc-ui]'))return;
+document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||mode==='preview'||!t||!t.closest)return;clearTimeout(pend);if(t.closest('[data-sc-ui]'))return;
 const root=t.closest('[data-sc-key]');if(root===cur)return;if(!cur){show(root);return;}pend=setTimeout(()=>show(root),180);}catch(x){}});
 addEventListener('scroll',()=>{if(cur&&ui)place();},{passive:true,capture:true});addEventListener('resize',()=>{if(cur&&ui)place();});
+// EW Headless's Edit mode: a click selects its block (the app's links and menus wait); Alt-click uses the page
+document.addEventListener('click',(e)=>{try{const t=e.target;if(mode!=='edit'||e.altKey||!/--ew-headless--/.test(editor||'')||!t||!t.closest||t.closest('[data-sc-ui]'))return;const root=t.closest('[data-sc-key]');
+const k=root&&!root.hasAttribute('data-sc-hidden')&&root.getAttribute('data-sc-key');const i=k?order.indexOf(k):-1;if(i<0)return;e.preventDefault();e.stopPropagation();post({type:'structured-content-select',index:i});}catch(x){}},true);
 // right-click a block (EW Headless): its actions in a menu at the pointer
 let menu=null;
 const shut=()=>{try{if(menu){menu.remove();menu=null;}}catch(e){}};
 const item=(text,aria,fn,disabled)=>{const b=css(btn(text,aria,()=>{shut();fn();},disabled),{display:'block',width:'100%',boxSizing:'border-box',padding:'2px 10px',textAlign:'left'});b.setAttribute('role','menuitem');return b;};
-document.addEventListener('contextmenu',(e)=>{try{shut();const t=e.target;if(!/--ew-headless--/.test(editor||'')||!t||!t.closest||t.closest('[data-sc-ui]'))return;const root=t.closest('[data-sc-key]');
+document.addEventListener('contextmenu',(e)=>{try{shut();const t=e.target;if(mode==='preview'||!/--ew-headless--/.test(editor||'')||!t||!t.closest||t.closest('[data-sc-ui]'))return;const root=t.closest('[data-sc-key]');
 const k=root&&!root.hasAttribute('data-sc-hidden')&&root.getAttribute('data-sc-key');const i=k?order.indexOf(k):-1;if(i<0)return;e.preventDefault();
 const n=order.length,name=nameOf(root.getAttribute('data-sc-type')||types[k]||(last[i]&&last[i]._type)),act=(a,o)=>()=>post(Object.assign({type:'structured-content-action',action:a},o));
 menu=css(document.createElement('div'),{position:'fixed',left:Math.min(e.clientX,(window.innerWidth||1e5)-190)+'px',top:Math.min(e.clientY,(window.innerHeight||1e5)-230)+'px',zIndex:'2147483647',background:'#3b63fb',borderRadius:'6px',padding:'4px',minWidth:'180px',boxShadow:'0 4px 16px rgb(0 0 0 / 25%)'});
@@ -577,8 +580,10 @@ document.addEventListener('pointerdown',(e)=>{try{if(menu&&!(e.target&&menu.cont
 document.addEventListener('keydown',(e)=>{try{if(e.key==='Escape'){shut();drop();}}catch(x){}});
 addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||''))return;
 if(x.type==='structured-content-comments'){if(x.path===path&&Array.isArray(x.counts)){notes=x.counts.map((n)=>(Number.isInteger(n)&&n>0?n:0));if(cur)show(cur);}return;}
+// the editor's Edit | Preview: in Preview, no toolbar, outline, menu or "Add a block" (it sticks across drafts)
+if(x.type==='structured-content-mode'){mode=x.mode==='preview'?'preview':'edit';if(mode==='preview'){hide();shut();drop();}empty();return;}
 if(x.type!=='structured-content'&&x.type!=='structured-content-focus')return;editor=e.origin;empty();offer();
-if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
+if(x.type!=='structured-content-focus'||x.path!==path||mode==='preview')return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});
 // an editor whose form wasn't ready at the first hello: ask again for its draft (it turns the toolbar on)
 for(const ms of [1500,4000])setTimeout(()=>{try{if(!editor&&parent!==window)parent.postMessage({type:'structured-content-ready'},'*');}catch(e){}},ms);
 const run=(s)=>{try{apply(s);}catch(e){try{console.debug('sc page: '+(e&&e.message));}catch(x){}}};

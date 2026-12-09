@@ -879,3 +879,55 @@ test('localeOf: the locale a path is in, its route without the prefix, and its r
   assert.equal(localeOf({}, '/fr'), null);
   assert.equal(localeOf({ locales: [{ prefix: '/de', app: 'prefixed' }] }, '/de/x').upstream, '/de/x', 'an app that serves the prefix itself');
 });
+
+test('Edit | Preview: in Preview the page has no toolbar, menu, outline or "Add a block", across drafts; in Edit a click selects its block and Alt-click uses the page', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  const mode = (m, origin = ew) => page.editor(origin, { type: 'structured-content-mode', mode: m });
+  const shown = () => toolbar(page).filter((e) => e.style.display !== 'none' && e.getAttribute('role') !== 'menu');
+  page.editor(ew);
+  hover(page, page.faq.children[0]);
+  assert.ok(shown().length > 0, 'Edit: the toolbar');
+
+  mode('preview', 'https://evil.example');
+  hover(page, page.hero.children[0]);
+  assert.ok(shown().length > 0, 'only the editor switches it');
+
+  mode('preview');
+  assert.equal(shown().length, 0, 'Preview: the toolbar goes at once');
+  page.draft('/r/pages/home', published);
+  page.editor(ew);
+  hover(page, page.faq.children[0]);
+  assert.equal(shown().length, 0, 'and stays gone across drafts');
+  const sent = page.parent.posted.length;
+  const right = page.faq.children[0].fire('contextmenu', { clientX: 40, clientY: 60, preventDefault() { this.prevented = true; } });
+  assert.equal(right.prevented, undefined, 'the browser\'s own menu');
+  const click = page.faq.children[0].fire('click', { preventDefault() { this.prevented = true; } });
+  assert.equal(click.prevented, undefined, 'a click is the app\'s');
+  page.editor(ew, { type: 'structured-content-focus', path: '/r/pages/home', pointer: '/data/sections', index: 1 });
+  assert.equal(shown().length, 0, 'no outline from the editor\'s focus');
+  page.draft('/r/pages/home', []);
+  assert.equal(button(page, 'Add a block'), undefined, 'an empty page offers nothing');
+  assert.equal(page.parent.posted.length, sent, 'nothing posted');
+
+  mode('edit');
+  assert.ok(button(page, 'Add a block'), 'Edit again: "Add a block" on the empty page');
+  page.draft('/r/pages/home', published);
+  hover(page, page.faq.children[0]);
+  assert.ok(shown().length > 0, 'and the toolbar');
+  const select = page.faq.children[0].fire('click', { preventDefault() { this.prevented = true; } });
+  assert.equal(select.prevented, true, 'Edit: a click selects, the app doesn\'t get it');
+  assert.deepEqual(page.parent.posted.at(-1), [{ type: 'structured-content-select', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
+  const n = page.parent.posted.length;
+  const alt = page.faq.children[0].fire('click', { altKey: true, preventDefault() { this.prevented = true; } });
+  assert.equal(alt.prevented, undefined, 'Alt-click uses the page');
+  assert.equal(page.parent.posted.length, n);
+  page.products.children[0].fire('click', { preventDefault() { this.prevented = true; } });
+  assert.equal(page.parent.posted.length, n, 'not a block: the app\'s');
+
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  const studio = page.faq.children[0].fire('click', { preventDefault() { this.prevented = true; } });
+  assert.equal(studio.prevented, undefined, 'SC Studio\'s clicks stay its bridge\'s');
+});
