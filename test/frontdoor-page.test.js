@@ -31,6 +31,8 @@ class El {
   removeAttribute(a) { this.attrs.delete(a); }
   append(n) { n.remove?.(); n.parentElement = this; this.children.push(n); }
   *walk() { yield this; for (const c of this.children) yield* c.walk(); }
+  contains(n) { for (let e = n; e; e = e.parentElement) if (e === this) return true; return false; }
+  closest(s) { for (let e = this; e; e = e.parentElement) if (e.matches(s)) return e; return null; }
   matches(s, scope) {
     const attr = /^\[([a-z-]+)(?:="(.*)")?\]$/.exec(s);
     if (attr) return attr[2] === undefined ? this.hasAttribute(attr[1]) : this.getAttribute(attr[1]) === attr[2];
@@ -157,14 +159,15 @@ test('page script: a draft reorders, hides, adds (from this page\'s template) an
   assert.deepEqual(page.debug, [], 'nothing went wrong on the way');
 });
 
-test('page script: never throws; a model with no instance on the page is skipped (console.debug); no reordering across parents', async () => {
+test('page script: never throws; a model with no instance on the page is skipped (console.debug); sections in different containers trade places', async () => {
   const src = await script();
   const page = homePage({ sections: published, siblings: false });
   page.run(src);
+  const box = page.faq.parentElement;
   page.draft('/r/pages/home', [published[1], published[0]]);
-  assert.equal(page.main.children[0], page.hero, 'not siblings: the order is left as it is');
-  assert.deepEqual(marks(page.faq), [['sections/0/title', 'Questions']], 'but the marks follow the list');
-  assert.ok(page.debug.some((m) => /order/.test(m)));
+  assert.equal(page.main.children[0], page.faq, 'the FAQ takes the hero\'s place');
+  assert.ok(box.children.includes(page.hero), 'and the hero the FAQ\'s');
+  assert.deepEqual(marks(page.faq), [['sections/0/title', 'Questions']]);
 
   page.draft('/r/pages/home', [...published, { _type: 'quote', _key: 'sQ', text: 'Hi' }]);
   assert.ok(page.debug.some((m) => /quote/.test(m)));
@@ -216,6 +219,41 @@ test('page script: a section is marked by its own selectors; a copy by its model
   assert.ok(copy, 'a copy of this page\'s FAQ');
   assert.deepEqual(marks(copy), [], 'a copy uses its model\'s template (h3: nothing here), never another section\'s selectors');
   assert.deepEqual(marks(page.faq), [['sections/0/title', 'Questions'], ['sections/0/guide', 'our guide']]);
+});
+
+test('page script: sections whose crawl selectors don\'t match are found from the fields MARK found by text, then moved, hidden and copied', async () => {
+  const src = await script();
+  const config = { keys: { sA: 'body > div:nth-of-type(9) > section', sB: 'nowhere' }, own: {}, templates: {} };
+  const page = homePage({ sections: published, config });
+  // what MARK leaves on the fields it found by their text
+  const h1 = page.hero.children[1].children[0];
+  const h2 = page.faq.children[0];
+  for (const [el, key, sub, i] of [[h1, 'sA', 'title', 0], [h2, 'sB', 'title', 1]]) {
+    Object.entries({ 'data-sc-sec': key, 'data-sc-sub': sub, 'data-sc-aue': 'text', 'data-aue-prop': `sections/${i}/${sub}`, 'data-aue-type': 'text' }).forEach(([a, v]) => el.setAttribute(a, v));
+    el.parentElement.setAttribute('data-content-path', '/r/pages/home');
+  }
+  page.run(src);
+  assert.equal(page.hero.getAttribute('data-sc-key'), 'sA', 'the section around its fields, up to its own container');
+  assert.ok(page.hero.hasAttribute('data-sc-loose'));
+  assert.equal(page.faq.getAttribute('data-sc-key'), 'sB');
+  assert.equal(page.products.getAttribute('data-sc-key'), null);
+
+  page.draft('/r/pages/home', [published[1], { ...published[0], title: 'Built to last' }]);
+  assert.deepEqual(page.main.children.map((c) => c.sel), ['main > section.faq', 'main > section.products', 'main > section.hero'], 'moved');
+  assert.equal(h1.textContent, 'Built to last', 'an edit shows');
+  assert.equal(h1.getAttribute('data-aue-prop'), 'sections/1/title');
+  assert.equal(h2.getAttribute('data-aue-prop'), 'sections/0/title');
+
+  page.draft('/r/pages/home', [published[0]]);
+  assert.equal(page.faq.style.display, 'none', 'removed: hidden');
+  page.draft('/r/pages/home', [published[0], { _type: 'faq', _key: 'sN', title: 'More questions' }, published[1]]);
+  const copy = page.main.children.find((c) => c.getAttribute('data-sc-key') === 'sN');
+  assert.ok(copy, 'a new FAQ: a copy of this page\'s FAQ (no template from the crawl)');
+  assert.ok(!copy.hasAttribute('data-sc-loose'));
+  assert.deepEqual(marks(copy), [['sections/1/title', 'More questions']]);
+  assert.ok(![...copy.walk()].some((e) => e.hasAttribute('data-sc-sec')), 'the copy isn\'t taken for the original');
+  assert.equal(page.faq.style.display, '');
+  assert.deepEqual(page.debug, []);
 });
 
 test('page script: a section with no element of its own keeps its index, and is never copied', async () => {
@@ -311,7 +349,7 @@ async function markRun(v, { tagged = [] } = {}) {
   const g = {
     document: {
       getElementById: () => ({ textContent: JSON.stringify(v), dataset: { site: 'a/b', route: '/' } }),
-      querySelector: (s) => els[s] ?? (tagged.some((k) => s === `[data-sc-key="${k}"]`) ? {} : null), querySelectorAll: () => [],
+      querySelector: (s) => els[s] ?? (tagged.some((k) => s === `[data-sc-key="${k}"]:not([data-sc-loose])`) ? {} : null), querySelectorAll: () => [],
       createElement: () => ({ remove() {} }), head: { append() {} }, body: { querySelectorAll: () => [], append() {} }, documentElement: {},
     },
     location: { pathname: '/', hash: '' }, navigator: { sendBeacon: (u, b) => beacons.push(JSON.parse(b)) },
@@ -320,7 +358,8 @@ async function markRun(v, { tagged = [] } = {}) {
   };
   new Function(...Object.keys(g), src)(...Object.values(g));
   const prop = (dom) => els[dom].getAttribute('data-aue-prop');
-  return { prop, listeners, beacons, timers };
+  const attr = (dom, a) => els[dom].getAttribute(a);
+  return { prop, attr, listeners, beacons, timers };
 }
 
 const markV = [
@@ -341,6 +380,8 @@ test('MARK leaves a section the page script found alone, but counts it in its co
 test('MARK marks a page binding whose section the page script couldn\'t find, and follows drafts to its current index', async () => {
   const m = await markRun(markV);
   assert.equal(m.prop('h2.q'), 'sections/1/title', 'no root found: MARK marks it so it stays editable');
+  assert.deepEqual(['data-sc-sec', 'data-sc-sub', 'data-sc-aue'].map((a) => m.attr('h2.q', a)), ['sB', 'title', 'text'], 'and says whose field it is, for the page script to find the section');
+  assert.equal(m.attr('h1.t', 'data-sc-sec'), null, 'not on other records\' fields');
   m.listeners['sc:draft']({ detail: { path: '/r/pages/home', data: { sections: [{ _key: 'sB' }, { _key: 'sX' }, { _key: 'sR' }] } } });
   assert.equal(m.prop('p.r'), 'sections/2/text', 'moved by a draft: marked at its new index');
   assert.equal(m.prop('h2.q'), 'sections/0/title');
