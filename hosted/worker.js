@@ -51,6 +51,7 @@ import { mcp } from './mcp.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
+import { visibility } from './visibility.js';
 
 export { DriftWorkflow } from './drift.js';
 export { PrWorkflow } from './pr.js';
@@ -186,6 +187,10 @@ async function api(request, env, parts) {
         aem: { token: false },
       },
     });
+  }
+  if (parts[1] === 'visibility' && request.method === 'POST') {
+    const token = await ewUser(request, env.ORG);
+    return visibility(request, env, { token });
   }
   if (parts[1] === 'data') return dataApi(request, env, parts, { signedIn: () => ewUser(request, env.ORG) });
   if (parts[1] === 'frontdoor-errors' && request.method === 'POST') return recordFrontdoorError(request, env);
