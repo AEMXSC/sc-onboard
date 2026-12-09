@@ -367,6 +367,11 @@ if(m[1]==='only'){let a=el;while(a.parentElement){for(const s of [...a.parentEle
 parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');return;}
 el.style.outline='3px solid #3b63fb';el.style.outlineOffset='4px';el.style.scrollMarginTop='120px';el.scrollIntoView({block:'start'});}catch(e){}};
 setTimeout(showRecord,1200);setTimeout(showRecord,4000);
+const liveValues=(e)=>{try{const r=e.data&&e.data.scRecordValues;if(!r||!site)return;const [org,name]=site.split('/');
+if(!new RegExp('^https://[a-z0-9-]+--'+name+'--'+org+'\\.(aem\\.(page|live)|ue\\.da\\.live)$').test(e.origin||''))return;
+for(const el of document.querySelectorAll('[data-aue-prop]')){const f=el.getAttribute('data-aue-prop');const p=el.parentElement&&el.parentElement.getAttribute('data-content-path');
+if(p===r.path&&el.tagName!=='IMG'&&typeof r.values[f]==='string')el.textContent=r.values[f];}
+parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}catch(x){}};addEventListener('message',liveValues);
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
 const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
