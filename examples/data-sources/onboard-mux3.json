@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "id": "catalog",
+      "kind": "aco",
+      "title": "Luma catalog (ACO demo)",
+      "endpoint": "https://na1.api.commerce.adobe.com/WbqPAxMhK9b37TKrp8htRx/graphql",
+      "headers": { "AC-View-ID": "72495d51-6294-46fc-a9ca-b9ca5bdafc0a" },
+      "productUrl": "https://main--boilerplate-aco--adobe-commerce.aem.live/products/{urlKey}/{sku}"
+    }
+  ]
+}

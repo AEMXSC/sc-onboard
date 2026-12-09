@@ -30,8 +30,13 @@
  *     there is no flicker; the page script picks the same way on each draft, for the audience the editor previews
  *   - merges the patterns a page record places (core/patterns.js: { _pattern, ...overrides }) at the edge,
  *     read from EW as one more round of records, so the app and the page script see whole blocks
+ *   - resolves a page's data-bound blocks ({ source, query } fields: products from a catalog) before it embeds the
+ *     record, and draws one the app has no block for (frontdoor/data.js)
  * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable?, pages? }.
  */
+import {
+  DATA, DATA_API, DATA_PATH, DATA_SRC, dataRoute, withData,
+} from './data.js';
 import { withPatterns } from '../core/patterns.js';
 import { audiencesOf, pickVariant, visitCookie } from '../core/personalize.js';
 
@@ -480,17 +485,18 @@ if(x.e._hidden===true){if(!el.hasAttribute('data-sc-hidden')){el.setAttribute('d
 else if(el.hasAttribute('data-sc-hidden')){el.removeAttribute('data-sc-hidden');el.style.display='';}}
 for(const a of p.add){if(types[a.k])continue;const t=tpl[a.t];let src=t&&(tagged(t.key)||q(t.root));
 if(!src)for(const [k,e] of els)if(types[k]===a.t&&!e.hasAttribute('data-sc-clone')){src=e;break;}
-if(!src){console.debug('sc page: no '+a.t+' section on this page to copy');continue;}
+if(!src){src=window.scBlocks&&window.scBlocks.make(a.t,(list.find((y)=>y.k===a.k)||{}).e);if(!src){console.debug('sc page: no '+a.t+' section on this page to copy');continue;}}
 const c=src.cloneNode(true);for(const e of [c,...c.querySelectorAll('[data-sc-sec]')])e.removeAttribute('data-sc-sec');c.removeAttribute('data-sc-loose');
 // a copy of a section found by text is filled by MARK's labels; any other by its template (labels dropped)
 if(src.hasAttribute('data-sc-loose'))c.setAttribute('data-sc-loose-copy','');else for(const e of [c,...c.querySelectorAll('[data-sc-sub]')]){e.removeAttribute('data-sc-sub');e.removeAttribute('data-sc-aue');}
 c.removeAttribute('data-sc-hidden');c.style.display='';c.setAttribute('data-sc-key',a.k);c.setAttribute('data-sc-clone','');c.setAttribute('data-sc-type',String(a.t));
-const prev=a.after&&els.get(a.after),next=a.before&&els.get(a.before);if(prev)prev.after(c);else if(next)next.before(c);else src.after(c);els.set(a.k,c);}
+const prev=a.after&&els.get(a.after),next=a.before&&els.get(a.before);if(prev)prev.after(c);else if(next)next.before(c);else if(src.parentElement)src.after(c);else (q('main')||document.body).append(c);els.set(a.k,c);}
 const rs=list.map((x)=>els.get(x.k)).filter(Boolean);const now=[...rs].sort(cmp);
 if(rs.some((r,i)=>r!==now[i])){if(!rs.some((r)=>rs.some((o)=>o!==r&&o.contains(r)))){slide(rs,()=>{const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,i)=>c.replaceWith(rs[i]));});}
 else console.debug('sc page: one section is inside another; their order is left as it is');}
 list.forEach((x,i)=>{const el=els.get(x.k);if(!el)return;const clone=el.hasAttribute('data-sc-clone');
 el.setAttribute('data-content-path',path);unmark(el);
+if(el.hasAttribute('data-sc-data')&&window.scBlocks){window.scBlocks.fill(el,x.e,i);return;}
 // found by text (MARK labelled its fields), or a copy of such a section: its fields by those labels
 if(el.hasAttribute('data-sc-loose')||el.hasAttribute('data-sc-loose-copy')){for(const fe of [el,...el.querySelectorAll('[data-sc-sub]')]){const f=fe.getAttribute('data-sc-sub'),ty=fe.getAttribute('data-sc-aue');if(f&&ty)fill(fe,f,ty,x,i,clone);}return;}
 const t=(!clone&&own[x.k])||tpl[x.t];if(!t)return;
@@ -520,7 +526,7 @@ blank.setAttribute('data-sc-ui','');document.body.append(blank);}catch(e){}};
 // which blocks this page can show (one of it is here to copy): the editor offers only those to its AI
 let offered='';
 const offer=()=>{try{if(!editor)return;const ok=new Set();for(const [k,el] of find())if(types[k]&&!el.hasAttribute('data-sc-clone'))ok.add(types[k]);
-for(const t of Object.keys(tpl))if(tpl[t]&&(tagged(tpl[t].key)||q(tpl[t].root)))ok.add(t);const list=[...ok].sort();if(list.join()===offered)return;offered=list.join();
+for(const t of Object.keys(tpl))if(tpl[t]&&(tagged(tpl[t].key)||q(tpl[t].root)))ok.add(t);for(const t of (window.scBlocks&&window.scBlocks.types)||[])ok.add(t);const list=[...ok].sort();if(list.join()===offered)return;offered=list.join();
 parent.postMessage({type:'structured-content-blocks',path,pointer:'/data/sections',types:list},editor);}catch(e){}};
 const place=()=>{try{const r=cur.getBoundingClientRect();css(ui,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',display:''});
 // the bar sits above the block, or inside its top edge when that's above the viewport
@@ -699,6 +705,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
     if (cookie) headers.append('Set-Cookie', cookie);
     data[page.path] = { ...data[page.path], sections: data[page.path].sections.map((s) => pickVariant(s, audience)) };
   }
+  if (page && data[page.path]) data[page.path] = await withData(data[page.path], config.site, env, budget);
   const marks = [];
   rewriter = rewriter.on('head', {
     element(head) {
@@ -748,7 +755,7 @@ async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
     element(body) {
       // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
       const sections = page && Array.isArray(data[page.path]?.sections) ? data[page.path].sections : null;
-      const pageScript = page ? `<script type="application/json" id="sc-page">${JSON.stringify({ ...page, sections, audience }).replace(/</g, '\\u003c')}</script><script src="${PAGE_SRC}"></script>` : '';
+      const pageScript = page ? `<script type="application/json" id="sc-page">${JSON.stringify({ ...page, sections, audience }).replace(/</g, '\\u003c')}</script><script src="${DATA_SRC}"></script><script src="${PAGE_SRC}"></script>` : '';
       body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>${pageScript}`, { html: true });
     },
   });
@@ -798,6 +805,16 @@ export default {
     // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
     if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
     if (url.pathname === PAGE_PATH) return new Response(PAGE, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    if (url.pathname === DATA_PATH) return new Response(DATA, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    // a data-bound block's items (the page script asks for a draft's); a failing source is never a page's failure
+    if (url.pathname === DATA_API) {
+      try {
+        return await dataRoute(url, env, await configFor(url.host, env));
+      } catch (e) {
+        console.error(`front door: data for ${url.host} failed: ${e.message}`);
+        return Response.json({ items: [], error: 'Lookup failed' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
     // which page shows a record (Experience Workspace's layout view shows it there); never touches a page
     if (url.pathname === WHERE_PATH) {
       try {

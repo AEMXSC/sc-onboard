@@ -95,3 +95,29 @@ test('visibleSections: the blocks to render, hidden ones left out, each with its
   assert.deepEqual(sc.visibleSections(sections).map(({ section, index }) => [section._key, index]), [['a', 0], ['c', 2]]);
   assert.deepEqual(sc.visibleSections(undefined), []);
 });
+
+test('getPage: a data field gets its items from SC Onboard\'s API in one request; unreachable, the page comes as it is', async () => {
+  const page = { route: '/', sections: [{ _type: 'hero', _key: 'a', title: 'Hi' }, { _type: 'featured-products', _key: 'b', products: { source: 'catalog', query: { skus: ['MB01'] } } }] };
+  const posts = [];
+  let down = false;
+  globalThis.fetch = async (url, init = {}) => {
+    if (String(url).endsWith('/api/data/aemxsc/onboard-x/resolve')) {
+      posts.push(JSON.parse(init.body));
+      return down ? new Response('no', { status: 503 }) : Response.json({ results: [{ items: [{ name: 'Joust Duffle Bag', sku: 'MB01', price: 34 }] }] });
+    }
+    return String(url).endsWith('/acme/pages/home') ? Response.json({ metadata: { schemaName: 'page' }, data: page }) : new Response('no', { status: 404 });
+  };
+  const got = await sc.getPage('/');
+  assert.deepEqual(posts, [{ fields: [{ source: 'catalog', query: { skus: ['MB01'] } }] }]);
+  assert.equal(got.data.sections[1].products.items[0].name, 'Joust Duffle Bag');
+  assert.deepEqual(got.data.sections[1].products.query, { skus: ['MB01'] });
+  assert.deepEqual(got.data.sections[0], page.sections[0]);
+  down = true;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.deepEqual((await sc.getPage('/')).data, page);
+  } finally {
+    console.warn = warn;
+  }
+});

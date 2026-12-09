@@ -5,6 +5,7 @@
 //
 //   SC_ORG, SC_SITE   the Experience Workspace site (org/site)
 //   SC_ROOT           the records' folder in it ("/acme"): getPage reads <root>/pages/<route>
+//   SC_DATA           SC Onboard's API, which resolves data-bound blocks (products from the site's catalog)
 //   tier              "live" (published) by default; SC Studio opens the app with ?tier=preview
 //
 // The Structured Content API is an experimental worker, not a supported product API; that is
@@ -132,7 +133,7 @@ export function pickVariant<T>(entry: T, audience?: string | string[] | null): T
 }
 
 /**
- * A route's page record, its patterns merged, with the records its sections reference (two levels deep), or null. With an
+ * A route's page record, its patterns merged, with the records its sections reference (two levels deep) and its data fields' items, or null. With an
  * audience (the app works it out from the request: a cookie, a header), each block is that audience's variant.
  */
 export async function getPage<T = Record<string, unknown>>(route: string, tier: Tier = 'live', { audience = null }: { audience?: string | string[] | null } = {}): Promise<ScRecord<T> | null> {
@@ -148,7 +149,7 @@ export async function getPage<T = Record<string, unknown>>(route: string, tier: 
   const found = Object.fromEntries((await Promise.all(paths.map(async (p) => [p, (await read(p))?.data] as const))).filter(([, d]) => d));
   const merged = paths.length ? { ...data, sections: mergePatterns(data.sections, found) } : data;
   const picked = Array.isArray(merged?.sections) ? { ...merged, sections: merged.sections.map((s) => pickVariant(s, audience)) } : merged;
-  return { ...page, data: await resolveReferences(picked as unknown as T, read) };
+  return { ...page, data: await resolveData(await resolveReferences(picked as unknown as T, read)) };
 }
 
 // Patterns (EW Headless): a block kept as its own record and placed on pages as { _type, _key, _pattern: '<path>',
@@ -190,6 +191,50 @@ export function mergePattern<T extends Section>(entry: T, block: unknown): T {
 export function mergePatterns<T extends Section>(sections: T[] | undefined, patterns: Record<string, unknown>): T[] | undefined {
   if (!Array.isArray(sections)) return sections;
   return sections.map((s) => (typeof s?._pattern === 'string' && patterns[s._pattern] ? mergePattern(s, patternBlock(patterns[s._pattern])) : s));
+}
+
+// Data-bound blocks: a field { source, query } (products from the site's catalog) gets its items from SC Onboard's API.
+const SC_DATA = process.env.SC_DATA ?? 'https://sc-onboard-api.compass-xsc.workers.dev';
+export interface DataItem { name: string; sku: string | null; price: number | null; currency: string | null; image: string | null; url: string | null }
+interface DataValue { source: string; query: Record<string, unknown>; items?: DataItem[]; stale?: boolean; error?: string }
+const isDataValue = (v: unknown): v is DataValue => !!v && typeof v === 'object' && !Array.isArray(v)
+  && typeof (v as DataValue).source === 'string' && (v as DataValue).source !== '' && !!(v as DataValue).query && typeof (v as DataValue).query === 'object';
+
+/**
+ * Every data field in data with its items, from SC Onboard's API (cached there 5 minutes; a source that fails gives
+ * its last value, stale: true). When the API can't be reached the fields come back as they are, without items.
+ */
+export async function resolveData<T>(data: T): Promise<T> {
+  const found: DataValue[] = [];
+  const collect = (v: unknown): void => {
+    if (isDataValue(v)) found.push(v);
+    else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+  };
+  collect(data);
+  if (!found.length) return data;
+  let results: Partial<DataValue>[] = [];
+  try {
+    const res = await fetch(`${SC_DATA}/api/data/${SC_ORG}/${SC_SITE}/resolve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: found.map(({ source, query }) => ({ source, query })) }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    results = ((await res.json()) as { results?: Partial<DataValue>[] }).results ?? [];
+  } catch (err) {
+    console.warn(`[sc] data fields not resolved: ${(err as Error).message}`);
+    return data;
+  }
+  const byField = new Map(found.map((v, i) => [v, results[i] ?? {}]));
+  const walk = (v: unknown): unknown => {
+    if (isDataValue(v)) return { ...v, ...byField.get(v) };
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(data) as T;
 }
 
 /**

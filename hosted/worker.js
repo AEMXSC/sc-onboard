@@ -21,6 +21,8 @@
  *   POST /api/runs/:name/drift/keep      { path, field }: keep Experience Workspace's, until the app's text changes again
  *   POST /api/runs/:name/blocks          (re)write the block picker's catalog (<root>/.blocks.json) for an applied run
  *   GET  /api/blocks/:org/:site/:model.jpg  a block's thumbnail (public: a crop of the app's own screenshot)
+ *   GET|POST /api/data/:org/:site/(sources|search|resolve)  data-bound blocks: the site's sources, the picker's
+ *                                        search, and resolve (public, for getPage) (hosted/data.js)
  *   POST /api/frontdoor-errors           { host, path, reason, at } from the front door when it fails open
  * Everything that reads or writes needs the caller's Experience Workspace sign-in (Authorization),
  * checked against the org: no anonymous crawls on this account, no writes as anyone but the author.
@@ -42,6 +44,7 @@ import { ensureFrontdoorHost } from './domain.js';
 import { clearTaken, keepChange, startDrift, takeChange } from './drift.js';
 import { readCoverage, verifyCoverage } from './coverage.js';
 import { compose } from './compose.js';
+import { dataApi } from './data.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
@@ -180,6 +183,7 @@ async function api(request, env, parts) {
       },
     });
   }
+  if (parts[1] === 'data') return dataApi(request, env, parts, { signedIn: () => ewUser(request, env.ORG) });
   if (parts[1] === 'frontdoor-errors' && request.method === 'POST') return recordFrontdoorError(request, env);
   if (parts[1] === 'blocks' && request.method === 'GET') return blockImage(env, parts);
   if (parts[1] !== 'runs') return json({ error: 'Not found' }, 404);
