@@ -402,6 +402,8 @@ test('block toolbar: SC Studio gets the actions it handles (move, delete); an ed
   const src = await script();
   const page = homePage({ sections: published });
   page.run(src);
+  page.timers.filter(([, ms]) => ms === 1500 || ms === 4000).forEach(([fn]) => fn());
+  assert.ok(page.parent.posted.filter(([m, o]) => m.type === 'structured-content-ready' && o === '*').length >= 1, 'asks a slow editor again for its draft');
   page.editor('https://main--sc-studio--aemxsc.preview.da.live');
   page.hero.children[1].fire('mouseover');
   assert.ok(button(page, 'Move down') && button(page, 'Delete'));
