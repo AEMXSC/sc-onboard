@@ -605,3 +605,17 @@ test('page script: a hidden block (_hidden) is out of sight but keeps its place 
   hover(page, page.faq.children[0]);
   assert.deepEqual(press(page, 'Hide'), [{ type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'hide', from: 1 }, ew]);
 });
+
+test('page script: an empty page in EW Headless offers "Add a block" (insert at 0); SC Studio and a page with blocks don\'t', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  page.editor('https://main--sc-studio--aemxsc.preview.da.live');
+  page.draft('/r/pages/home', []);
+  assert.equal(button(page, 'Add a block'), undefined, 'SC Studio has no insert');
+  const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
+  page.editor(ew);
+  assert.deepEqual(press(page, 'Add a block'), [{ type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections', action: 'insert', to: 0 }, ew]);
+  page.draft('/r/pages/home', published);
+  assert.equal(button(page, 'Add a block'), undefined, 'gone once the page has a block');
+});
