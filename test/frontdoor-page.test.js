@@ -299,6 +299,22 @@ test('page script: a loose section never grows over content of its own: no main,
   }
 });
 
+test('page script: a loose section may hold another record\'s binding (a CTA record inside a hero); it still never climbs over one', async () => {
+  const src = await script();
+  const h1 = new El('h1', 'h1', { text: 'Hi' });
+  const p = new El('p', 'p', { text: 'Sub' });
+  const cta = new El('a', 'a.cta', { text: 'Docs', attrs: { 'data-content-path': '/r/ctas/docs' } });
+  const copy = new El('div', 'div.copy', {}, [h1, cta, p]);
+  const other = new El('div', 'div.promo', { attrs: { 'data-content-path': '/r/promos/x' } }, [new El('span', 'span', { text: 'Promo' })]);
+  const wrap = new El('div', 'div.wrap', {}, [copy, other]);
+  const config = { path: '/r/pages/home', keys: { sA: 'nowhere' }, types: { sA: 'hero' }, templates: {}, own: {}, sections: [{ _type: 'hero', _key: 'sA', title: 'Hi', text: 'Sub' }] };
+  const h = harness(new El('body', 'body', {}, [new El('main', 'main', {}, [new El('div', 'div.page', {}, [wrap, new El('div', 'div.grid', {}, [new El('p', 'p', { text: 'Products' })])])])]), config);
+  labelled(h1, 'sA', 'title', 0);
+  labelled(p, 'sA', 'text', 0);
+  h.run(src);
+  assert.deepEqual(h.body.querySelectorAll('[data-sc-key]').map((e) => e.sel), ['div.copy'], 'its fields\' container, the CTA inside; not up over the promo record');
+});
+
 test('page script: a loose section is as deep as the crawl saw it: its fields\' paths inside it, when they agree', async () => {
   const src = await script();
   const h1 = new El('h1', 'h1', { text: 'Hi' });

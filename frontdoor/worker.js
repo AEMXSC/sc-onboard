@@ -430,11 +430,12 @@ const sub=(root,rel)=>{if(!rel)return root;try{return root.querySelector(':scope
 const cmp=(a,b)=>(a.compareDocumentPosition(b)&4?-1:1);
 const unmark=(root)=>{for(const el of [root,...root.querySelectorAll('[data-aue-prop]')]){const f=el.getAttribute('data-aue-prop');
 if(f&&f.indexOf('sections/')===0){el.removeAttribute('data-aue-prop');el.removeAttribute('data-aue-type');el.removeAttribute('data-aue-label');}}};
-const other=(e,k)=>[...e.querySelectorAll('[data-sc-sec]')].some((x)=>x.getAttribute('data-sc-sec')!==k)||[...e.querySelectorAll('[data-sc-key]')].some((x)=>x.getAttribute('data-sc-key')!==k)
-||[...e.querySelectorAll('[data-content-path]')].some((x)=>x.getAttribute('data-content-path')!==path);
+const other=(e,k,strict=true)=>[...e.querySelectorAll('[data-sc-sec]')].some((x)=>x.getAttribute('data-sc-sec')!==k)||[...e.querySelectorAll('[data-sc-key]')].some((x)=>x.getAttribute('data-sc-key')!==k)
+||(strict&&[...e.querySelectorAll('[data-content-path]')].some((x)=>x.getAttribute('data-content-path')!==path));
 const big=(e)=>!e||e===document.body||e.parentElement===document.body||e.tagName==='MAIN'||['main','header','footer','nav'].some((t)=>e.querySelector(t));
 const loose=(k)=>{const fs=[...document.querySelectorAll('[data-sc-sec="'+CSS.escape(k)+'"]')].filter((e)=>!e.closest('[data-sc-clone]'));if(!fs.length)return null;
-const ok=(e)=>!big(e)&&!e.getAttribute('data-sc-key')&&!other(e,k)&&fs.every((f)=>e.contains(f));
+// the fields' own container may hold another record's binding (a CTA record in a hero); climbing over one, never
+const ok=(e)=>!big(e)&&!e.getAttribute('data-sc-key')&&!other(e,k,false)&&fs.every((f)=>e.contains(f));
 // as deep as the crawl saw it: each field's path inside its section (own), when they all agree
 const rel=(own[k]&&own[k].fields)||{};let deep=null,agree=true;
 for(const f of fs){const r=rel[f.getAttribute('data-sc-sub')];if(typeof r!=='string')continue;let e=f;for(let s=r?r.split(' > ').length:0;s>0&&e;s-=1)e=e.parentElement;if(!e||(deep&&deep!==e)){agree=false;break;}deep=e;}
