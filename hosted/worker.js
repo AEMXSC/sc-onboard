@@ -3,6 +3,8 @@
  * (runner/serve.mjs), on core/ unchanged:
  *   GET  /api/health                     up, and can it review with Claude
  *   GET  /api/settings                   what's connected (hosted: the EW session, Claude, GitHub App)
+ *   POST /api/compose                    { org, site, path, prompt, blocks, page, mode }: a page's blocks
+ *                                        from a sentence, for EW Headless's AI tab (hosted/compose.js)
  *   GET  /api/runs                       every run, newest first
  *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite?, assemble? }
  *   GET  /api/runs/:name                 run.json, with the front door's errors and coverage per page
@@ -39,6 +41,7 @@ import { cropped } from './crop.js';
 import { ensureFrontdoorHost } from './domain.js';
 import { clearTaken, keepChange, startDrift, takeChange } from './drift.js';
 import { readCoverage, verifyCoverage } from './coverage.js';
+import { compose } from './compose.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
@@ -160,6 +163,10 @@ export class VerifyWorkflow extends WorkflowEntrypoint {
 async function api(request, env, parts) {
   const [, , name, sub, file] = parts;
   if (parts[1] === 'health') return json({ ok: true, hosted: true, claude: Boolean(env.ANTHROPIC_API_KEY) });
+  if (parts[1] === 'compose' && request.method === 'POST') {
+    await ewUser(request, env.ORG);
+    return compose(request, env);
+  }
   if (parts[1] === 'settings') {
     return json({
       hosted: true,
