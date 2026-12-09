@@ -4,8 +4,8 @@
  * rendered text is known (the crawl's capture), how much of it is in that HTML: AI readability.
  * A finding may carry a fix for a page field: title, description, or the headline (the h1) block field.
  *
- * Outside providers (brand visibility, Semrush) add findings only when their env vars are set;
- * without them they're off and say so. See docs/visibility.md.
+ * Outside data: Adobe Brand Visibility (core/abv.js, as the author) and Semrush (its env var); off,
+ * they say so. See docs/visibility.md.
  */
 import { textWithoutJs } from './crawl.js';
 
@@ -141,22 +141,10 @@ export const visibilityScore = (list) => Math.max(0, 100 - list.reduce((n, f) =>
 
 /*
  * Outside providers, off unless their env vars are set. Each run(url, env, fetchFn) returns findings
- * in the same shape (and never invents any: an error is reported as one).
+ * in the same shape (and never invents any: an error is reported as one). Adobe Brand Visibility is
+ * core/abv.js: it signs in as the author, not with a key.
  */
 export const PROVIDERS = [
-  {
-    id: 'brand-visibility',
-    name: 'Adobe LLM Optimizer (brand visibility)',
-    env: ['LLMO_API_URL', 'LLMO_API_KEY'],
-    async run(url, env, fetchFn) {
-      const res = await fetchFn(`${env.LLMO_API_URL.replace(/\/$/, '')}?url=${encodeURIComponent(url)}`, { headers: { Authorization: `Bearer ${env.LLMO_API_KEY}` } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = await res.json();
-      return (Array.isArray(body?.findings) ? body.findings : [])
-        .filter((f) => f?.title && ['high', 'medium', 'low'].includes(f.severity))
-        .map((f, i) => finding(`brand-visibility-${f.id ?? i}`, f.severity, String(f.title), String(f.detail ?? '')));
-    },
-  },
   {
     id: 'semrush',
     name: 'Semrush',

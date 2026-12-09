@@ -88,7 +88,7 @@ test('AI readability: the share of the rendered text in the HTML as served', () 
 });
 
 test('providers are off without their env vars and never fetch', async () => {
-  assert.deepEqual(providerStatus({}).map((p) => [p.id, p.on]), [['brand-visibility', false], ['semrush', false]]);
+  assert.deepEqual(providerStatus({}).map((p) => [p.id, p.on]), [['semrush', false]]);
   const list = await providerFindings('https://x.test/', {}, () => { throw new Error('no fetch'); });
   assert.deepEqual(list, []);
 });
@@ -109,18 +109,6 @@ test('Semrush: the page\'s top keywords; an error is one low finding', async () 
   assert.deepEqual(ids(none), ['semrush-no-keywords']);
   const bad = await providerFindings('https://x.test/', env, async () => new Response('ERROR 120 :: WRONG KEY', { status: 403 }));
   assert.deepEqual(bad.map((f) => [f.id, f.severity]), [['semrush-error', 'low']]);
-});
-
-test('brand visibility: findings from the configured endpoint, checked', async () => {
-  const env = { LLMO_API_URL: 'https://llmo.test/page/', LLMO_API_KEY: 'k' };
-  let req;
-  const list = await providerFindings('https://x.test/a', env, async (u, init) => {
-    req = { u, auth: init.headers.Authorization };
-    return Response.json({ findings: [{ id: 'cited', severity: 'medium', title: 'Rarely cited by AI answers', detail: '2 of 40 prompts' }, { severity: 'bogus', title: 'x' }] });
-  });
-  assert.equal(req.u, 'https://llmo.test/page?url=https%3A%2F%2Fx.test%2Fa');
-  assert.equal(req.auth, 'Bearer k');
-  assert.deepEqual(list, [{ id: 'brand-visibility-cited', severity: 'medium', title: 'Rarely cited by AI answers', detail: '2 of 40 prompts' }]);
 });
 
 // ---- hosted/visibility.js: POST /api/visibility ----
@@ -199,4 +187,30 @@ test('POST /api/visibility: a page that fails or times out is a 502 or 504; no c
   const out = await res.json();
   assert.equal(out.readability, null);
   assert.ok(!ids(out.findings).includes('ai-readability'));
+});
+
+test('POST /api/visibility: Adobe Brand Visibility as the author, for the front door\'s public URL; its failure is one low finding', async () => {
+  const env = hostedEnv({
+    ABV_MCP_URL: 'https://abv.test/mcp',
+    KV: { get: async (k) => (k === 'frontdoor:onboard-mux3.sc.test' ? '{"origin":"https://www.mux.com","routes":{}}' : null) },
+  });
+  const dashboard = { effectiveContext: { domain: 'mux.com' }, headline: { date: '2026-12', visibility: 15, mentions: 1185, citedPages: 982 }, activeTable: { rows: [{ url: 'https://www.mux.com/pricing', promptsCount: 11, country: 'US' }] } };
+  let code;
+  const abv = (answer) => async (u, init = {}) => {
+    if (u !== 'https://abv.test/mcp') return new Response(page);
+    assert.equal(init.headers.Authorization, 'Bearer t');
+    const rpc = JSON.parse(init.body);
+    if (rpc.method === 'initialize') return Response.json({ result: {} }, { headers: { 'mcp-session-id': 's' } });
+    code = rpc.params.arguments.code;
+    return answer();
+  };
+  const body = { org: 'aemxsc', site: 'onboard-mux3', path: '/mux/pages/pricing', url: 'https://onboard-mux3.sc.test/pricing?tier=preview' };
+  const out = await (await visibility(post(body), env, { token: 't', fetchFn: abv(() => Response.json({ result: { content: [{ type: 'text', text: JSON.stringify(dashboard) }] } })) })).json();
+  assert.match(code, /"searchQuery":"https:\/\/www\.mux\.com\/pricing"/);
+  assert.equal(out.brand.page.prompts, 11);
+  assert.deepEqual(out.providers.map((p) => [p.id, p.on]), [['brand-visibility', true], ['semrush', false]]);
+  assert.equal(out.score, visibilityScore(out.findings.filter((f) => !f.id.startsWith('brand-'))), 'outside data never moves the score');
+  const down = await (await visibility(post(body), env, { token: 't', fetchFn: abv(() => new Response('', { status: 503 })) })).json();
+  assert.equal(down.brand, null);
+  assert.deepEqual(down.findings.filter((f) => f.id.startsWith('brand-')).map((f) => [f.id, f.severity]), [['brand-visibility-error', 'low']]);
 });

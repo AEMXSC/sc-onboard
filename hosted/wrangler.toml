@@ -43,6 +43,8 @@ CODE_REPO = "aemxsc/sc-onboard-sites"
 FRONTDOOR_DOMAIN = "aemxsc.com"
 CF_ZONE_ID = "21d9d79998e1c05a151ed88fa4575812"
 GITHUB_APP_ID = "6068841"
+# Adobe Brand Visibility's MCP server: the Visibility check reads it as the signed-in author (core/abv.js)
+ABV_MCP_URL = "https://mcp.adobeaemcloud.com/adobe/mcp/adobe-brand-visibility"
 
 # the PR step: one container per run (Cloudflare's managed Node 24 image), driven by PrWorkflow
 [[workflows]]

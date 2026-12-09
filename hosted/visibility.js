@@ -2,7 +2,8 @@
  * POST /api/visibility: a page's SEO and AI visibility, for EW Headless's Visibility tab. The caller is
  * signed in with Experience Workspace (worker.js checks it against the org).
  *   body     { org, site, path, url }   url: the page in the app, on the site's front door or one of its channels
- *   200      { url, findings: [{ id, severity, title, detail, fix? }], score, readability, providers: [{ id, name, on }] }
+ *   200      { url, findings: [{ id, severity, title, detail, fix? }], score, readability, brand, providers: [{ id, name, on }] }
+ *            brand: Adobe Brand Visibility's summary for the page's public URL (core/abv.js), or null
  *   errors   { error } with 400 (the request), 403 (another org, or a host that isn't the site's),
  *            502 (the page didn't answer), 504 (no answer in 10 s)
  * The page is read as served (no JavaScript); its rendered text comes from the site's newest onboarding
@@ -11,6 +12,7 @@
 import {
   findings as pageFindings, providerFindings, providerStatus, readableShare, renderedTextOf, visibilityScore,
 } from '../core/visibility.js';
+import { abvFindings, brandVisibility, publicUrl } from '../core/abv.js';
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const TIMEOUT_MS = 10000;
@@ -40,10 +42,13 @@ async function channelHosts(org, site, fetchFn) {
   });
 }
 
-/** Is the host the site's: a front door with a config, or one of its channels? */
+/** The site's front door config for the host, or {} for one of its channels; null when the host isn't the site's. */
 async function siteHost(env, { org, site, url }, fetchFn) {
-  if (await env.KV.get(`frontdoor:${url.hostname}`)) return true;
-  return (await channelHosts(org, site, fetchFn)).includes(url.hostname);
+  const frontdoor = await env.KV.get(`frontdoor:${url.hostname}`);
+  if (frontdoor) {
+    try { return JSON.parse(frontdoor); } catch { return {}; }
+  }
+  return (await channelHosts(org, site, fetchFn)).includes(url.hostname) ? {} : null;
 }
 
 /** The route's text after scripts ran, from the site's newest run that crawled it; '' when none did. */
@@ -83,26 +88,46 @@ async function readHtml(url, fetchFn) {
   return { html, robotsHeader };
 }
 
+/**
+ * Adobe Brand Visibility for the page's public URL, as the author (on when ABV_MCP_URL is set): its
+ * summary and findings, or its error as one low finding.
+ */
+async function brandFindings(env, url, token, fetchFn) {
+  if (!env.ABV_MCP_URL) return { brand: null, list: [] };
+  try {
+    const brand = await brandVisibility(url, { endpoint: env.ABV_MCP_URL, token, fetchFn });
+    return { brand, list: abvFindings(brand) };
+  } catch (e) {
+    return { brand: null, list: [{ id: 'brand-visibility-error', severity: 'low', title: 'Adobe Brand Visibility didn\'t answer', detail: e.message }] };
+  }
+}
+
 /** `fetchFn` reads the site's config as the caller (their EW token); the page itself is fetched plainly. */
 export async function visibility(request, env, { token, fetchFn = fetch }) {
   let body;
   try { body = await request.json(); } catch { throw fail('Send the request as JSON', 400); }
   const input = visibilityInput(body, env);
   const asUser = (u, init = {}) => fetchFn(u, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
-  if (!await siteHost(env, input, asUser)) throw fail(`${input.url.hostname} isn't ${input.site}'s front door or one of its channels`, 403);
+  const frontdoor = await siteHost(env, input, asUser);
+  if (!frontdoor) throw fail(`${input.url.hostname} isn't ${input.site}'s front door or one of its channels`, 403);
   const started = Date.now();
-  const [{ html, robotsHeader }, renderedText] = await Promise.all([
+  const [{ html, robotsHeader }, renderedText, abv] = await Promise.all([
     readHtml(input.url, fetchFn),
     capturedText(env.RUNS, `${input.org}/${input.site}`, input.url.pathname).catch(() => ''),
+    brandFindings(env, publicUrl(input.url, frontdoor), token, fetchFn),
   ]);
   const own = pageFindings({ html, url: input.url.href, renderedText, robotsHeader });
-  const outside = await providerFindings(input.url.href, env, fetchFn);
+  const outside = [...abv.list, ...await providerFindings(input.url.href, env, fetchFn)];
   console.log(`visibility ${input.org}/${input.site}${input.path}: ${own.length} findings, ${outside.length} from providers, ${Date.now() - started} ms`);
   return Response.json({
     url: input.url.href,
     findings: [...own, ...outside],
     score: visibilityScore(own),
     readability: readableShare(html, renderedText),
-    providers: providerStatus(env).map(({ id, name, on }) => ({ id, name, on })),
+    brand: abv.brand,
+    providers: [
+      { id: 'brand-visibility', name: 'Adobe Brand Visibility', on: Boolean(env.ABV_MCP_URL) },
+      ...providerStatus(env).map(({ id, name, on }) => ({ id, name, on })),
+    ],
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
