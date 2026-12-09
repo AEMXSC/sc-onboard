@@ -136,6 +136,25 @@ test('org config: records open in SC Studio, add only, a covering row is enough'
   assert.equal(posts[0][0], 'https://admin.da.live/config/aemxsc/');
   assert.ok(posts[0][1].data.data.some((x) => x.value === '/aemxsc/onboard-mux2/mux=/app/aemxsc/sc-studio/studio#'));
   assert.deepEqual(r.backup, org);
+  assert.ok(!posts[0][1].data.data.some((x) => x.value.includes('ew-headless')), 'no page records: no workspace row');
+});
+
+test('org config: page records open in the EW Headless workspace (the longest folder wins in Experience Workspace)', async () => {
+  const { addRecordsEditor, addRecordsEditorRow, WORKSPACE_EDITOR } = await import('../core/site-config.js');
+  const org = { ':type': 'multi-sheet', ':names': ['data'], data: { data: [{ key: 'editor.path', value: '/aemxsc/onboard-mux3/mux=/app/aemxsc/sc-studio/studio#' }] } };
+  const { cfg, changes } = addRecordsEditor(org, '/aemxsc/onboard-mux3/mux/pages', WORKSPACE_EDITOR, { exact: true });
+  assert.deepEqual(changes, ['org data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless']);
+  assert.ok(cfg.data.data.some((r) => r.value === '/aemxsc/onboard-mux3/mux/pages=/app/aemxsc/ew-headless/workspace#'));
+  assert.equal(addRecordsEditor(cfg, '/aemxsc/onboard-mux3/mux/pages', WORKSPACE_EDITOR, { exact: true }).changes.length, 0, 'idempotent');
+  const posts = [];
+  const fetchFn = async (url, init = {}) => {
+    if (init.method === 'POST') { posts.push(JSON.parse(init.body.get('config'))); return new Response('', { status: 201 }); }
+    return Response.json(org);
+  };
+  const r = await addRecordsEditorRow({ org: 'aemxsc', site: 'onboard-mux3', root: '/mux', pages: true }, fetchFn);
+  assert.deepEqual(r.changes, ['org data: records in /aemxsc/onboard-mux3/mux/pages open in EW Headless'], 'the folder row exists: only the pages row');
+  assert.equal(posts.length, 1, 'one save for both');
+  assert.ok(posts[0].data.data.some((x) => x.value === '/aemxsc/onboard-mux3/mux/pages=/app/aemxsc/ew-headless/workspace#'));
 });
 
 test('layoutNote: a site not on the shared code says its records will not show in the app in Layout', async () => {
