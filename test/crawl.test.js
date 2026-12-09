@@ -77,6 +77,22 @@ test('hideBanners: listed banners and fixed overlays that read like a consent no
   assert.deepEqual([listed, ccpa, header, hero].map(shown), [false, false, true, true]);
 });
 
+test('inventory: a React-generated id (new on each render) is never a selector; a chosen one is', () => {
+  const gen = new El('div', { id: 'radix-_R_2lah9bsn_-trigger-gifs' }, [new El('h3', {}, 'Animated GIFs from video')]);
+  const chosen = new El('div', { id: 'pricing' }, [new El('h3', {}, 'Pay as you go pricing')]);
+  const body = new El('body', {}, [new El('main', {}, [gen, chosen])]);
+  const html = new El('html', {}, [body]);
+  Object.assign(globalThis, {
+    document: { body, documentElement: html, title: 'Home', scripts: [], querySelectorAll: (s) => html.querySelectorAll(s), querySelector: (s) => html.querySelector(s) },
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+    scrollX: 0,
+    scrollY: 0,
+  });
+  const sel = Object.fromEntries(inventory().elements.map((e) => [e.text, e.selector]));
+  assert.doesNotMatch(sel['Animated GIFs from video'], /_R_|radix/);
+  assert.equal(sel['Pay as you go pricing'], '#pricing > h3');
+});
+
 test('markChanging: text that changed in place and is gone from the page is changing; text that only moved is not', () => {
   const first = [{ selector: 'p:nth-of-type(1)', text: 'nsfw: 0.182' }, { selector: 'p:nth-of-type(2)', text: 'Hello' }, { selector: 'img', kind: 'image' }, { selector: 'h1', text: 'Same' }];
   const second = [{ selector: 'p:nth-of-type(1)', text: 'nsfw: error' }, { selector: 'p:nth-of-type(2)', text: 'A late banner' }, { selector: 'p:nth-of-type(3)', text: 'Hello' }, { selector: 'img', kind: 'image' }, { selector: 'h1', text: 'Same' }];

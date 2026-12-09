@@ -598,10 +598,12 @@ test('edge: a route without a page gets no page script', async () => {
 });
 
 /** MARK run on a page of the given marks: each binding's element (by dom) under a parent; `tagged` section roots exist. */
-async function markRun(v, { tagged = [] } = {}) {
+async function markRun(v, { tagged = [], renamed = {} } = {}) {
   const src = await (await worker.fetch(new Request(`https://${HOST}/.sc-frontdoor/mark.js`), {}, {})).text();
   const attrs = () => { const a = new Map(); return { getAttribute: (k) => a.get(k) ?? null, setAttribute: (k, x) => a.set(k, String(x)), removeAttribute: (k) => a.delete(k) }; };
   const els = Object.fromEntries(v.map((b) => [b.dom, { ...attrs(), textContent: b.sample, parentElement: attrs(), children: [] }]));
+  // renamed: { dom: selector } an element whose crawl selector no longer matches, found only by the other
+  const alias = Object.fromEntries(Object.entries(renamed).map(([a, b]) => [b, a]));
   const listeners = {};
   const beacons = [];
   const timers = [];
@@ -610,7 +612,7 @@ async function markRun(v, { tagged = [] } = {}) {
   const g = {
     document: {
       getElementById: () => ({ textContent: JSON.stringify(v), dataset: { site: 'a/b', route: '/' } }),
-      querySelector: (s) => els[s] ?? (tagged.some((k) => s === `[data-sc-key="${k}"]:not([data-sc-loose])`) ? {} : null), querySelectorAll: () => [],
+      querySelector: (s) => (renamed[s] ? null : els[alias[s] ?? s]) ?? (tagged.some((k) => s === `[data-sc-key="${k}"]:not([data-sc-loose])`) ? {} : null), querySelectorAll: () => [],
       createElement: () => ({ remove() {} }), head: { append() {} }, body: { querySelectorAll: () => [], append() {} }, documentElement: {},
     },
     location: { pathname: '/', hash: '' }, navigator: { sendBeacon: (u, b) => beacons.push(JSON.parse(b)) },
@@ -659,6 +661,15 @@ test('MARK speaks SC Studio\'s live drafts: says it\'s ready, and passes a draft
     m.listeners.message(e);
     assert.equal(m.dispatched.length, 2, why);
   }
+});
+
+test('MARK finds a field whose selector has a React-generated id (new on each render) by the id\'s stable ends', async () => {
+  const dom = '#radix-_R_2lah9bsnqbslb_-trigger-features-transcript';
+  const v = [{ dom, path: '/r/pages/home', field: 'sections/3/items/0/text', key: 'sV', sub: 'items/0/text', pg: true, top: false, aue: 'text', sample: 'Transcript', value: null }];
+  const m = await markRun(v, { renamed: { [dom]: '[id^="radix-"][id$="-trigger-features-transcript"]' } });
+  assert.deepEqual(['data-sc-sec', 'data-sc-sub'].map((a) => m.attr(dom, a)), ['sV', 'items/0/text']);
+  const plain = await markRun(v, { renamed: { [dom]: '#elsewhere' } });
+  assert.equal(plain.attr(dom, 'data-sc-sec'), null, 'only by those ends');
 });
 
 test('MARK marks a page binding whose section the page script couldn\'t find, and follows drafts to its current index', async () => {
