@@ -137,3 +137,12 @@ test('org config: records open in SC Studio, add only, a covering row is enough'
   assert.ok(posts[0][1].data.data.some((x) => x.value === '/aemxsc/onboard-mux2/mux=/app/aemxsc/sc-studio/studio#'));
   assert.deepEqual(r.backup, org);
 });
+
+test('layoutNote: a site not on the shared code says its records will not show in the app in Layout', async () => {
+  const { layoutNote } = await import('../core/site-config.js');
+  const on = (url) => ({ code: { owner: 'x', repo: 'y', source: { type: 'github', url } } });
+  assert.equal(layoutNote(on('https://github.com/aemxsc/sc-onboard-sites'), 'aemxsc/sc-onboard-sites'), null);
+  assert.equal(layoutNote(on('https://github.com/AEMXSC/sc-onboard-sites.git'), 'aemxsc/sc-onboard-sites'), null, 'case and .git do not matter');
+  assert.match(layoutNote(on('https://github.com/aemxsc/wknd-adventures'), 'aemxsc/sc-onboard-sites'), /aemxsc\/wknd-adventures.*da-form.*aemxsc\/sc-onboard-sites/);
+  assert.equal(layoutNote(null, 'aemxsc/sc-onboard-sites'), null, 'no config read: nothing to say');
+});

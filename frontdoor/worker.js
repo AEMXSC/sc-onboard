@@ -237,6 +237,9 @@ export function reorderedEntries(bindings, valueOf) {
 
 const MARK_PATH = '/.sc-frontdoor/mark.js';
 const COVERAGE_PATH = '/.sc-frontdoor/coverage';
+// used by aemxsc/sc-onboard-sites blocks/da-form (Experience Workspace's layout view of a record):
+// keep /where's { url }, the #sc-only / #sc-record addresses and the { scRecordHeight } message as
+// they are, or change that block with them (tests: test/frontdoor-production.test.js)
 const WHERE_PATH = '/.sc-frontdoor/where';
 const COVERAGE_MAX = 20 * 1024;
 const COVERAGE_TTL = 7 * 24 * 60 * 60;

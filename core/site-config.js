@@ -78,3 +78,16 @@ export async function addRecordsEditorRow({ org, site, root }, fetchFn) {
   if (!saved.ok) throw new Error(`Saving ${org}'s config returned HTTP ${saved.status}`);
   return { changes, backup: before };
 }
+
+/**
+ * Experience Workspace's layout view shows a record inside the app through the da-form block of
+ * the shared code (aemxsc/sc-onboard-sites, blocks/da-form), which asks the front door where the
+ * record is shown (/.sc-frontdoor/where). A site on other code doesn't have it: say so on Apply.
+ */
+export function layoutNote(siteCfg, codeRepo) {
+  const url = siteCfg?.code?.source?.url;
+  if (!url) return null;
+  const repo = url.replace(/^https:\/\/github\.com\//i, '').replace(/\.git$|\/$/g, '').toLowerCase();
+  if (repo === codeRepo.toLowerCase()) return null;
+  return `The site runs on ${repo}, which has no da-form block: in Experience Workspace's layout view, records show as their fields, not in the app. Copy blocks/da-form from ${codeRepo} to it, or use ${codeRepo}.`;
+}
