@@ -22,7 +22,10 @@
  *     indexable: true (set by a maintainer in KV, per site)
  *   - measures coverage: once marking settles, the browser posts the records and fields it marked
  *     (POST /.sc-frontdoor/coverage), kept per route in KV coverage:<host>:<route> for 7 days
- * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable? }.
+ *   - on a page built from sections (config.pages[route], from page assembly), adds the page record and
+ *     the page script (/.sc-frontdoor/page.js), which shows the record's sections in its order and follows
+ *     SC Studio's drafts of it (Compose: add, remove, reorder) without a change to the app
+ * Config: { origin, site, routes: { "/": [binding] }, eds: { origin, routes: ["/stories"] }, indexable?, pages? }.
  */
 const DA_SC = 'https://da-sc.adobeaem.workers.dev';
 const RECORDS_MS = 300;
@@ -312,7 +315,7 @@ async function receiveCoverage(request, env, url) {
 }
 
 // String.raw: the script's regular expressions keep their backslashes
-const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const v=JSON.parse(d.textContent);const site=d.dataset.site;
+const MARK = String.raw`(()=>{const d=document.getElementById('sc-frontdoor');const all=JSON.parse(d.textContent);const v=all.filter((b)=>!b.pg);const site=d.dataset.site;
 const keepSite=()=>{if(site&&!document.querySelector('meta[name="sc:site"]')){const m=document.createElement('meta');m.name='sc:site';m.content=site;document.head.append(m);return true;}return false;};
 const n=(t)=>String(t||'').replace(/\s+/g,' ').trim().toLowerCase();
 const done=new WeakSet();const want=new Map(v.filter((b)=>b.text).map((b)=>[n(b.text),b]));
@@ -359,8 +362,8 @@ if(changed){const p=document.createElement('sc-mark');p.hidden=true;document.bod
 const route=d.dataset.route;
 const sendCoverage=()=>{try{if(!route||!navigator.sendBeacon||(location.pathname.replace(/\/+$/,'')||'/')!==route)return;const rec=(e)=>{const r=e.parentElement&&e.parentElement.closest('[data-content-path]');return r?r.getAttribute('data-content-path'):null;};
 const paths=new Set([...document.querySelectorAll('[data-content-path]')].map((e)=>e.getAttribute('data-content-path'))),fields=new Set([...document.querySelectorAll('[data-aue-prop]')].map((e)=>rec(e)+'|'+e.getAttribute('data-aue-prop')));
-const p=[],f=[],seen=new Set();v.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
-navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:v.length,p,f}));}catch(e){}};
+const p=[],f=[],seen=new Set();all.forEach((b,i)=>{if(paths.has(b.path)&&!seen.has(b.path)){seen.add(b.path);p.push(i);}if(fields.has(b.path+'|'+b.field))f.push(i);});
+navigator.sendBeacon('${COVERAGE_PATH}',JSON.stringify({path:route,n:all.length,p,f}));}catch(e){}};
 mark();addEventListener('load',mark);const o=new MutationObserver(()=>{clearTimeout(o.t);o.t=setTimeout(mark,150);});
 const showRecord=()=>{try{const m=/^#sc-(record|only)=(.+)$/.exec(location.hash||'');if(!m)return;const el=document.querySelector('[data-content-path="'+CSS.escape(decodeURIComponent(m[2]))+'"]');if(!el)return;
 if(m[1]==='only'){let a=el;while(a.parentElement){for(const s of [...a.parentElement.children])if(s!==a)s.style.display='none';if(a.parentElement===document.body)break;a=a.parentElement;}
@@ -375,6 +378,69 @@ parent.postMessage({scRecordHeight:document.documentElement.scrollHeight},'*');}
 o.observe(document.documentElement,{subtree:true,childList:true});setTimeout(()=>{o.disconnect();sendCoverage();},15000);})();`;
 // the script's address carries a hash of its text, so a new version reaches browsers at once (no 5-minute cache)
 const MARK_SRC = `${MARK_PATH}?v=${[...MARK].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+
+/**
+ * A page built from sections (core/pages.js): what to do to the page's section roots so they show a list
+ * of entries ({ k: key, t: model }), given the keys the page has, in document order. As text, for the page
+ * script (exported for tests): hide what the list dropped, add what the page doesn't have (after the entry
+ * before it, else before the one after it), and whether what stays is out of order.
+ */
+export const PAGE_PLAN = String.raw`(dom,list)=>{const has=new Set(dom),want=new Set(list.map((e)=>e.k)),add=[];
+list.forEach((e,i)=>{if(!has.has(e.k))add.push({k:e.k,t:e.t,after:i?list[i-1].k:null,before:i<list.length-1?list[i+1].k:null});});
+const now=dom.filter((k)=>want.has(k)),then=list.map((e)=>e.k).filter((k)=>has.has(k));
+return {hide:dom.filter((k)=>!want.has(k)),add,order:list.map((e)=>e.k),moved:now.some((k,i)=>k!==then[i])};}`;
+
+/**
+ * In the browser, on a page with a page record (config.pages[route]): makes its section roots show the
+ * record's sections, on load (the published or previewed record, embedded by the edge) and on each SC
+ * Studio draft of it (the window's sc:draft event): hides a removed section, copies this page's instance of
+ * a model for a new one (fields as text, images as src), puts them in the list's order when they are side
+ * by side, and marks each section for SC Studio at its current index (data-content-path on the root,
+ * data-aue-prop sections/<i>/<field>). MARK handles every other binding. Never throws; no named functions.
+ */
+const PAGE = String.raw`(()=>{try{const d=document.getElementById('sc-page');if(!d)return;const cfg=JSON.parse(d.textContent);const path=cfg.path;
+const keys=cfg.keys||{},types=cfg.types||{},tpl=cfg.templates||{};const plan=${PAGE_PLAN};
+const at=(o,p)=>String(p).split('/').reduce((n,k)=>(n==null?n:n[k]),o);
+const plain=(v)=>String(v==null?'':v).replace(/<\/?(p|div|br|li|ul|ol|h[1-6]|tr|td|blockquote)\b[^>]*>/gi,' ').replace(/<[^>]+>/g,'')
+.replace(/&nbsp;/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const same=(a,b)=>plain(a).replace(/\s/g,'')===plain(b).replace(/\s/g,'');
+const q=(s)=>{try{return s?document.querySelector(s):null;}catch(e){return null;}};
+const tagged=(k)=>q('[data-sc-key="'+CSS.escape(k)+'"]');
+const sub=(root,rel)=>{if(!rel)return root;try{return root.querySelector(':scope > '+rel);}catch(e){return null;}};
+const cmp=(a,b)=>(a.compareDocumentPosition(b)&4?-1:1);
+const unmark=(root)=>{for(const el of [root,...root.querySelectorAll('[data-aue-prop]')]){const f=el.getAttribute('data-aue-prop');
+if(f&&f.indexOf('sections/')===0){el.removeAttribute('data-aue-prop');el.removeAttribute('data-aue-type');el.removeAttribute('data-aue-label');}}};
+const find=()=>{const els=new Map();for(const k of Object.keys(keys)){let el=tagged(k);if(!el){el=q(keys[k]);if(el&&el.getAttribute('data-sc-key'))el=null;if(el)el.setAttribute('data-sc-key',k);}if(el)els.set(k,el);}
+for(const el of document.querySelectorAll('[data-sc-clone]'))els.set(el.getAttribute('data-sc-key'),el);return els;};
+const apply=(sections)=>{if(!Array.isArray(sections))return;const seen=new Set();
+const list=sections.map((e,i)=>{let k=e&&typeof e._key==='string'&&e._key?e._key:'sc-new-'+i;if(seen.has(k))k=k+'~'+i;seen.add(k);
+return {k,t:(e&&e._type)||types[k]||null,e:e&&typeof e==='object'?e:{}};});
+const els=find();
+for(const x of list){const el=els.get(x.k);if(el&&el.hasAttribute('data-sc-clone')&&el.getAttribute('data-sc-type')!==String(x.t)){el.remove();els.delete(x.k);}}
+const p=plan([...els.keys()].sort((a,b)=>cmp(els.get(a),els.get(b))),list);
+for(const k of p.hide){const el=els.get(k);els.delete(k);if(el.hasAttribute('data-sc-clone')){el.remove();continue;}
+if(!el.hasAttribute('data-sc-hidden')){el.setAttribute('data-sc-hidden','');el.style.display='none';}el.removeAttribute('data-content-path');unmark(el);}
+for(const x of list){const el=els.get(x.k);if(el&&el.hasAttribute('data-sc-hidden')){el.removeAttribute('data-sc-hidden');el.style.display='';}}
+for(const a of p.add){if(types[a.k]&&!keys[a.k])continue;const t=tpl[a.t];const src=t&&(tagged(t.key)||q(t.root));if(!src){console.debug('sc page: no '+a.t+' section on this page to copy');continue;}
+const c=src.cloneNode(true);c.removeAttribute('data-sc-hidden');c.style.display='';c.setAttribute('data-sc-key',a.k);c.setAttribute('data-sc-clone','');c.setAttribute('data-sc-type',String(a.t));
+const prev=a.after&&els.get(a.after),next=a.before&&els.get(a.before);if(prev)prev.after(c);else if(next)next.before(c);else src.after(c);els.set(a.k,c);}
+const rs=list.map((x)=>els.get(x.k)).filter(Boolean);const now=[...rs].sort(cmp);
+if(rs.some((r,i)=>r!==now[i])){if(rs.every((r)=>r.parentElement===rs[0].parentElement)){const ph=now.map((r)=>{const c=document.createComment('sc');r.before(c);return c;});ph.forEach((c,i)=>c.replaceWith(rs[i]));}
+else console.debug('sc page: the sections are not side by side; their order is left as it is');}
+list.forEach((x,i)=>{const el=els.get(x.k);if(!el)return;const t=tpl[x.t];const clone=el.hasAttribute('data-sc-clone');
+el.setAttribute('data-content-path',path);unmark(el);if(!t)return;
+for(const f of Object.keys(t.fields||{})){const fe=sub(el,t.fields[f]),ty=t.aue&&t.aue[f];if(!fe||!ty)continue;const v=at(x.e,f);const has=typeof v==='string'||typeof v==='number';
+if(fe.tagName==='IMG'){if(ty==='media'){if(has&&fe.getAttribute('src')!==String(v)){fe.setAttribute('src',String(v));fe.removeAttribute('srcset');}}
+else{if((has||clone)&&fe.getAttribute('alt')!==(has?String(v):''))fe.setAttribute('alt',has?String(v):'');continue;}}
+else if(has||clone){const s=has?plain(v):'';if(!same(fe.textContent,s))fe.textContent=s;}
+fe.setAttribute('data-aue-prop','sections/'+i+'/'+f);fe.setAttribute('data-aue-type',ty);fe.setAttribute('data-aue-label',f.split('/').pop());}});
+const m=document.createElement('sc-mark');m.hidden=true;document.body.append(m);setTimeout(()=>m.remove(),50);};
+const run=(s)=>{try{apply(s);}catch(e){try{console.debug('sc page: '+(e&&e.message));}catch(x){}}};
+let last=Array.isArray(cfg.sections)?cfg.sections:Object.keys(types).map((k)=>({_key:k,_type:types[k]}));
+run(last);addEventListener('load',()=>run(last));setTimeout(()=>run(last),1500);
+addEventListener('sc:draft',(e)=>{const x=e&&e.detail;if(!x||x.path!==path||!x.data)return;last=x.data.sections;run(last);});}catch(e){}})();`;
+const PAGE_PATH = '/.sc-frontdoor/page.js';
+const PAGE_SRC = `${PAGE_PATH}?v=${[...PAGE].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
 
 /** Absolute links to either origin point back at the front door. */
 function keepLinksHere(rewriter, origins, here) {
@@ -484,21 +550,30 @@ function report(env, ctx, url, reason) {
 async function markApp(rewriter, { config, url, env, ctx, headers }) {
   const route = url.pathname.replace(/\/+$/, '') || '/';
   const bindings = config.routes?.[route] ?? [];
+  const page = config.pages?.[route] ?? null;
   const tier = url.searchParams.get('tier') === 'preview' ? 'preview' : 'live';
   const budget = tier === 'preview' ? Number(env.RECORDS_PREVIEW_BUDGET_MS) || PREVIEW_MS : Number(env.RECORDS_BUDGET_MS) || RECORDS_MS;
-  const { data, late, capped } = await records(config.site, [...new Set(bindings.map((b) => b.path))], tier, budget, ctx, url.origin);
+  const { data, late, capped } = await records(config.site, [...new Set([...bindings.map((b) => b.path), ...(page ? [page.path] : [])])], tier, budget, ctx, url.origin);
   const marks = [];
   rewriter = rewriter.on('head', {
     element(head) {
       head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
     },
   });
-  const moved = reorderedEntries(bindings, (b) => (data[b.path] ? valueAt(data[b.path], b.field) : undefined));
+  // a page's section field is found by its section's key: an author may have moved the section
+  const valueOf = (b) => {
+    if (!data[b.path]) return undefined;
+    if (!b.key) return valueAt(data[b.path], b.field);
+    const sections = data[b.path].sections;
+    const entry = Array.isArray(sections) ? sections.find((s) => s?._key === b.key) : null;
+    return entry ? valueAt(entry, b.sub) : undefined;
+  };
+  const moved = reorderedEntries(bindings.filter((b) => !b.key), valueOf);
   for (const b of bindings) {
-    const value = moved.has(b) ? undefined : (data[b.path] ? valueAt(data[b.path], b.field) : undefined);
-    const shown = data[b.path] ? valueAt(data[b.path], b.field) : undefined;
+    const value = moved.has(b) ? undefined : valueOf(b);
+    const shown = valueOf(b);
     const top = !String(b.field).includes('/');
-    marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null });
+    marks.push({ dom: b.dom ?? b.selector, path: b.path, field: b.field, top, aue: b.aue, label: b.label, sample: b.sample, value: shown != null && typeof shown !== 'object' ? String(shown) : null, ...(b.pg ? { pg: true } : {}) });
     // At the edge, only the values: in the HTML for crawlers. The markup for SC Studio is added in
     // the browser (MARK), because a React app re-renders and drops anything the edge adds; adding
     // none keeps an unchanged page hydrating cleanly.
@@ -518,7 +593,9 @@ async function markApp(rewriter, { config, url, env, ctx, headers }) {
   rewriter = rewriter.on('body', {
     element(body) {
       // always, even with nothing to mark: the script also keeps the sc:site tag, which a React re-render drops
-      body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>`, { html: true });
+      const sections = page && Array.isArray(data[page.path]?.sections) ? data[page.path].sections : null;
+      const pageScript = page ? `<script type="application/json" id="sc-page">${JSON.stringify({ ...page, sections }).replace(/</g, '\\u003c')}</script><script src="${PAGE_SRC}"></script>` : '';
+      body.append(`<script type="application/json" id="sc-frontdoor" data-site="${esc(config.site)}"${bindings.length ? ` data-route="${esc(route)}"` : ''}>${JSON.stringify(marks).replace(/</g, '\\u003c')}</script><script src="${MARK_SRC}"></script>${pageScript}`, { html: true });
     },
   });
   headers.set('X-SC-Frontdoor', `${config.site}; app; ${bindings.length ? `${bindings.length} bindings` : `${marks.length} known texts`}; ${Object.keys(data).length} records (${tier})${late ? `; ${late} records late` : ''}${capped ? `; ${capped} records capped` : ''}`);
@@ -566,6 +643,7 @@ export default {
     const url = new URL(request.url);
     // the marking script, from the app's own origin: script-src 'self' allows it where inline scripts aren't
     if (url.pathname === MARK_PATH) return new Response(MARK, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    if (url.pathname === PAGE_PATH) return new Response(PAGE, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
     // which page shows a record (Experience Workspace's layout view shows it there); never touches a page
     if (url.pathname === WHERE_PATH) {
       try {
