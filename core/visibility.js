@@ -69,6 +69,13 @@ export function readableShare(html, renderedText) {
   return Math.round((hit / total) * 100);
 }
 
+/** A crawled route's visible text after scripts ran (capture.json's elements), one line per element. */
+export const renderedTextOf = (route) => (route?.elements ?? [])
+  .filter((e) => e.kind !== 'image' && typeof e.text === 'string')
+  .map((e) => plain(e.text))
+  .filter(Boolean)
+  .join('\n');
+
 const finding = (id, severity, title, detail, fix) => ({ id, severity, title, detail, ...(fix ? { fix } : {}) });
 
 function titleFindings(p) {

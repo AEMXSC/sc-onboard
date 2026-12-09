@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   findings, providerFindings, providerStatus, readableShare, visibilityScore,
 } from '../core/visibility.js';
+import { visibility } from '../hosted/visibility.js';
 
 const good = `<!doctype html><html><head>
 <title>Video for developers: stream, analyze, ship</title>
@@ -120,4 +121,76 @@ test('brand visibility: findings from the configured endpoint, checked', async (
   assert.equal(req.u, 'https://llmo.test/page?url=https%3A%2F%2Fx.test%2Fa');
   assert.equal(req.auth, 'Bearer k');
   assert.deepEqual(list, [{ id: 'brand-visibility-cited', severity: 'medium', title: 'Rarely cited by AI answers', detail: '2 of 40 prompts' }]);
+});
+
+// ---- hosted/visibility.js: POST /api/visibility ----
+
+const memBucket = (files) => ({
+  async list({ prefix }) {
+    const dirs = new Set(Object.keys(files).filter((k) => k.startsWith(prefix)).map((k) => `${prefix}${k.slice(prefix.length).split('/')[0]}/`));
+    return { delimitedPrefixes: [...dirs] };
+  },
+  async get(key) { return key in files ? { json: async () => files[key] } : null; },
+});
+
+const hostedEnv = (extra = {}) => ({
+  ORG: 'aemxsc',
+  KV: { get: async (k) => (k === 'frontdoor:onboard-mux3.sc.test' ? '{"routes":{}}' : null) },
+  RUNS: memBucket({
+    'runs/old/run.json': { site: 'aemxsc/onboard-mux3', startedAt: '2026-01-01T00:00:00Z' },
+    'runs/old/capture.json': { routes: [{ route: '/', elements: [{ kind: 'text', text: 'Old' }] }] },
+    'runs/mux/run.json': { site: 'aemxsc/onboard-mux3', startedAt: '2026-06-01T00:00:00Z' },
+    'runs/mux/capture.json': { routes: [{ route: '/', elements: [{ kind: 'text', text: 'Video for developers' }, { kind: 'image', src: 'a.png' }, { kind: 'text', text: 'Upload, stream and measure video with one API and a few lines of code.' }] }] },
+    'runs/other/run.json': { site: 'aemxsc/other', startedAt: '2026-12-01T00:00:00Z' },
+  }),
+  ...extra,
+});
+
+const post = (body) => new Request('https://onboard.test/api/visibility', { method: 'POST', body: JSON.stringify(body) });
+const page = '<html><head><title>Video for developers: stream, analyze, ship</title></head><body><h1>Video for developers</h1></body></html>';
+
+test('POST /api/visibility: the page\'s findings, score and AI readability from the newest run\'s capture', async () => {
+  const asked = [];
+  const fetchFn = async (u, init = {}) => {
+    asked.push([u, init.headers?.Authorization]);
+    if (u.startsWith('https://admin.da.live/')) return Response.json({});
+    return new Response(page, { headers: { 'X-Robots-Tag': 'noindex' } });
+  };
+  const res = await visibility(post({ org: 'aemxsc', site: 'onboard-mux3', path: '/mux/pages/home', url: 'https://onboard-mux3.sc.test/?tier=preview' }), hostedEnv(), { token: 't', fetchFn });
+  const out = await res.json();
+  assert.equal(out.url, 'https://onboard-mux3.sc.test/?tier=preview');
+  assert.deepEqual(ids(out.findings), ['description-missing', 'noindex', 'ai-readability', 'structured-data-missing', 'canonical-missing']);
+  assert.ok(out.readability < 60);
+  assert.equal(out.score, visibilityScore(out.findings));
+  assert.deepEqual(out.providers.map((p) => p.on), [false, false]);
+  assert.deepEqual(asked, [['https://onboard-mux3.sc.test/?tier=preview', undefined]], 'a front door host needs no config read; the page is fetched without the token');
+});
+
+test('POST /api/visibility: a channel host is the site\'s; another host, org or a plain http URL is refused', async () => {
+  const config = { channels: { data: [{ url: 'https://app.example.com/?tier={tier}' }] } };
+  const fetchFn = async (u, init = {}) => {
+    if (u === 'https://admin.da.live/config/aemxsc/onboard-mux3/') {
+      assert.equal(init.headers.Authorization, 'Bearer t');
+      return Response.json(config);
+    }
+    return new Response(page);
+  };
+  const ok = await visibility(post({ org: 'aemxsc', site: 'onboard-mux3', path: '/p', url: 'https://app.example.com/pricing' }), hostedEnv(), { token: 't', fetchFn });
+  assert.equal(ok.status, 200);
+  const refused = (body) => visibility(post(body), hostedEnv(), { token: 't', fetchFn }).then(() => null, (e) => e.status);
+  assert.equal(await refused({ org: 'aemxsc', site: 'onboard-mux3', path: '/p', url: 'https://evil.test/' }), 403);
+  assert.equal(await refused({ org: 'acme', site: 'onboard-mux3', path: '/p', url: 'https://app.example.com/' }), 403);
+  assert.equal(await refused({ org: 'aemxsc', site: 'onboard-mux3', path: '/p', url: 'http://app.example.com/' }), 400);
+  assert.equal(await refused({ org: 'aemxsc', site: 'onboard-mux3', url: 'https://app.example.com/' }), 400);
+});
+
+test('POST /api/visibility: a page that fails or times out is a 502 or 504; no capture means no readability', async () => {
+  const body = { org: 'aemxsc', site: 'onboard-mux3', path: '/p', url: 'https://onboard-mux3.sc.test/pricing' };
+  const status = (fetchFn) => visibility(post(body), hostedEnv(), { token: 't', fetchFn }).then(() => null, (e) => e.status);
+  assert.equal(await status(async () => new Response('no', { status: 500 })), 502);
+  assert.equal(await status(async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); }), 504);
+  const res = await visibility(post(body), hostedEnv(), { token: 't', fetchFn: async () => new Response(page) });
+  const out = await res.json();
+  assert.equal(out.readability, null);
+  assert.ok(!ids(out.findings).includes('ai-readability'));
 });
