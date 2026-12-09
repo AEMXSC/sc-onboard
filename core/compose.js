@@ -25,6 +25,7 @@ const MAX_CATALOG = 60;
 const SLUG = /^[a-z0-9][a-z0-9-]*$/i;
 const RICH_TAGS = new Set(['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'a', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
 const SAFE_HREF = /^(https?:\/\/|\/(?!\/)|#|mailto:)/i;
+const RECORD_PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -149,15 +150,28 @@ function matches(pattern, s) {
   }
 }
 
-/** One value as its field takes it, or undefined (with the reason in `dropped`, unless it was just empty). */
-function coerce(prop, v, at, dropped) {
+/** An image URL or a record path an agent gave (opts.assets), as is, or undefined. */
+function asset(kind, v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (kind === 'image') return /^https:\/\/[^\s"<>]+$/.test(s) || /^(\/[\w.-]+)+$/.test(s) ? s : undefined;
+  return RECORD_PATH.test(s) ? s : undefined;
+}
+
+/**
+ * One value as its field takes it, or undefined (with the reason in `dropped`, unless it was just empty).
+ * opts.assets: keep image URLs and references (a person's or an agent's exact values; never Claude's).
+ */
+function coerce(prop, v, at, dropped, opts) {
   const leave = (why) => { dropped.push(`${at}: ${why}`); return undefined; };
   if (v === null || v === undefined || v === '') return undefined;
   const kind = kindOf(prop);
+  if ((kind === 'image' || kind === 'reference') && opts.assets) {
+    return asset(kind, v) ?? leave(kind === 'image' ? 'not an https:// image URL' : 'not a record path (/root/folder/name)');
+  }
   if (kind === 'image') return leave('images are left for the author');
   if (kind === 'reference') return leave('references are left for the author');
-  if (prop.type === 'object' || isObject(prop.properties)) return entry(prop, v, at, dropped);
-  if (kind === 'list') return list(prop, v, at, dropped);
+  if (prop.type === 'object' || isObject(prop.properties)) return entry(prop, v, at, dropped, opts);
+  if (kind === 'list') return list(prop, v, at, dropped, opts);
   if (kind === 'number') {
     const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() ? Number(v) : NaN);
     return Number.isFinite(n) ? n : leave('not a number');
@@ -177,18 +191,18 @@ function coerce(prop, v, at, dropped) {
   return s.slice(0, Math.min(prop.maxLength ?? Infinity, kind === 'rich-text' ? MAX_RICH : MAX_TEXT));
 }
 
-function list(prop, v, at, dropped) {
+function list(prop, v, at, dropped, opts) {
   if (!Array.isArray(v)) {
     dropped.push(`${at}: not a list`);
     return undefined;
   }
-  const items = v.map((x, i) => coerce(prop.items ?? {}, x, `${at}[${i}]`, dropped)).filter((x) => x !== undefined);
+  const items = v.map((x, i) => coerce(prop.items ?? {}, x, `${at}[${i}]`, dropped, opts)).filter((x) => x !== undefined);
   if (items.length > MAX_ITEMS) dropped.push(`${at}: ${items.length - MAX_ITEMS} more entries than ${MAX_ITEMS}`);
   return items.length ? items.slice(0, MAX_ITEMS) : undefined;
 }
 
 /** An object's known fields, each coerced; `_type` and `_key` are skipped quietly, other unknowns reported. */
-function entry(schema, v, at, dropped) {
+function entry(schema, v, at, dropped, opts = {}) {
   if (!isObject(v)) {
     dropped.push(`${at}: not an entry`);
     return undefined;
@@ -201,10 +215,19 @@ function entry(schema, v, at, dropped) {
       dropped.push(`${at}.${k}: not a field of this block`);
       return;
     }
-    const value = coerce(props[k], x, `${at}.${k}`, dropped);
+    const value = coerce(props[k], x, `${at}.${k}`, dropped, opts);
     if (value !== undefined) out[k] = value;
   });
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * One block's fields checked as Claude's are (unknown fields dropped, values coerced to their field's type):
+ * { fields, dropped }. opts.assets keeps image URLs and record paths, for values a person or an agent chose.
+ */
+export function validateFields(schema, fields, at, opts = {}) {
+  const dropped = [];
+  return { fields: entry(schema ?? {}, fields, at, dropped, opts) ?? {}, dropped };
 }
 
 /** The model's answer, checked against the blocks: { sections, dropped }. */

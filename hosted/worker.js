@@ -5,6 +5,8 @@
  *   GET  /api/settings                   what's connected (hosted: the EW session, Claude, GitHub App)
  *   POST /api/compose                    { org, site, path, prompt, blocks, page, mode }: a page's blocks
  *                                        from a sentence, for EW Headless's AI tab (hosted/compose.js)
+ *   POST /api/mcp                        the EW Headless page tools as an MCP server (Streamable HTTP, JSON
+ *                                        answers) for Experience Workspace's chat, Claude, Cursor (hosted/mcp.js)
  *   GET  /api/runs                       every run, newest first
  *   POST /api/runs                       { url, site?, root?, pages?, review?, repo?, appDir?, createSite?, assemble? }
  *   GET  /api/runs/:name                 run.json, with the front door's errors and coverage per page
@@ -45,6 +47,7 @@ import { clearTaken, keepChange, startDrift, takeChange } from './drift.js';
 import { readCoverage, verifyCoverage } from './coverage.js';
 import { compose } from './compose.js';
 import { dataApi } from './data.js';
+import { mcp } from './mcp.js';
 import { frontdoorErrors, recordFrontdoorError } from './frontdoor-errors.js';
 import { githubStatus, repoToken } from './github.js';
 import { openPr } from './pr.js';
@@ -170,6 +173,7 @@ async function api(request, env, parts) {
     await ewUser(request, env.ORG);
     return compose(request, env);
   }
+  if (parts[1] === 'mcp' && parts.length === 2) return mcp(request, env, { signedIn: () => ewUser(request, env.ORG), origins: ORIGINS });
   if (parts[1] === 'settings') {
     return json({
       hosted: true,
@@ -497,7 +501,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin');
     const cors = origin && ORIGINS.test(origin) ? {
-      'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+      'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Protocol-Version, Mcp-Session-Id', 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS', 'Access-Control-Expose-Headers': 'WWW-Authenticate',
     } : {};
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const path = new URL(request.url).pathname;
