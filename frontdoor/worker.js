@@ -507,7 +507,10 @@ bar.append(btn('✕','Delete',()=>post({type:'structured-content-action',action:
 if(full){const plus=btn('+','Add a block below',()=>post({type:'structured-content-action',action:'insert',to:i+1}));
 css(plus,{position:'absolute',left:'50%',bottom:'-13px',transform:'translateX(-50%)',pointerEvents:'auto',background:'#3b63fb',borderRadius:'50%',width:'24px',height:'24px',lineHeight:'24px',textAlign:'center',padding:'0',boxShadow:'0 2px 8px rgb(0 0 0 / 20%)'});ui.append(plus);}
 place();}catch(e){}};
-document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t||!t.closest||t.closest('[data-sc-ui]'))return;show(t.closest('[data-sc-key]'));}catch(x){}});
+// hover intent: moving to another block waits a moment, so the pointer can reach this block's toolbar
+let pend=0;
+document.addEventListener('mouseover',(e)=>{try{const t=e.target;if(!editor||!t||!t.closest)return;clearTimeout(pend);if(t.closest('[data-sc-ui]'))return;
+const root=t.closest('[data-sc-key]');if(root===cur)return;if(!cur){show(root);return;}pend=setTimeout(()=>show(root),180);}catch(x){}});
 addEventListener('scroll',()=>{if(cur&&ui)place();},{passive:true,capture:true});addEventListener('resize',()=>{if(cur&&ui)place();});
 addEventListener('message',(e)=>{try{const x=e&&e.data;if(!x||e.source!==parent||!EDITOR.test(e.origin||'')||(x.type!=='structured-content'&&x.type!=='structured-content-focus'))return;editor=e.origin;
 if(x.type!=='structured-content-focus'||x.path!==path)return;const k=order[x.index];const el=typeof k==='string'?tagged(k):null;if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});show(el);}catch(err){}});

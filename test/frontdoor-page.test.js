@@ -106,7 +106,7 @@ function harness(body, config) {
     run: (src) => {
       const g = {
         document, CSS: { escape: (s) => s }, console: { debug: (m) => debug.push(m) },
-        addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return 0; },
+        addEventListener: (type, fn) => { listeners[type] = fn; }, setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1][0] = () => {}; },
         parent, requestAnimationFrame: (fn) => fn(),
       };
       g.window = g;
@@ -340,20 +340,22 @@ test('page script: a copy of a section found by its selectors is filled by its t
 const toolbar = (page) => page.body.querySelectorAll('[data-sc-ui]');
 const button = (page, label) => [...page.body.walk()].find((e) => e.tagName === 'BUTTON' && e.getAttribute('aria-label') === label);
 const press = (page, label) => { button(page, label).fire('pointerdown'); return page.parent.posted.at(-1); };
+/** The pointer resting on an element: a switch to another block waits for the hover-intent delay. */
+const hover = (page, el) => { el.fire('mouseover'); page.timers.filter(([, ms]) => ms === 180).forEach((t) => { const [fn] = t; t[0] = () => {}; fn(); }); };
 
 test('block toolbar: only once an editor has spoken; hovering a section shows its name, move, duplicate, delete and insert', async () => {
   const src = await script();
   const page = homePage({ sections: published });
   page.run(src);
-  page.faq.children[0].fire('mouseover');
+  hover(page, page.faq.children[0]);
   assert.equal(toolbar(page).length, 0, 'a visitor never sees it');
   page.editor('https://evil.example');
-  page.faq.children[0].fire('mouseover');
+  hover(page, page.faq.children[0]);
   assert.equal(toolbar(page).length, 0, 'nor a page framed by anything else');
 
   const ew = 'https://main--ew-headless--aemxsc.preview.da.live';
   page.editor(ew);
-  page.faq.children[0].fire('mouseover');
+  hover(page, page.faq.children[0]);
   assert.ok(toolbar(page).length > 0);
   assert.ok([...page.body.walk()].some((e) => e.textContent === 'Faq'), 'the block\'s name');
   const at = { type: 'structured-content-action', path: '/r/pages/home', pointer: '/data/sections' };
@@ -366,17 +368,29 @@ test('block toolbar: only once an editor has spoken; hovering a section shows it
   assert.deepEqual(act('Add a block below'), [{ ...at, action: 'insert', to: 2 }, ew]);
   assert.deepEqual(act('Select Faq'), [{ type: 'structured-content-select', path: '/r/pages/home', pointer: '/data/sections', index: 1 }, ew]);
 
-  page.hero.children[0].fire('mouseover');
+  hover(page, page.hero.children[0]);
   assert.deepEqual(press(page, 'Move down'), [{ ...at, action: 'move', from: 0, to: 1 }, ew], 'follows the hover');
   assert.equal(button(page, 'Move up').disabled, true);
   const sent = page.parent.posted.length;
   button(page, 'Delete').fire('pointerdown');
   assert.equal(page.parent.posted.length, sent, 'a second press before the draft comes back is ignored (no double delete)');
   page.draft('/r/pages/home', [published[1], published[0]]);
-  page.hero.children[0].fire('mouseover');
+  hover(page, page.hero.children[0]);
   assert.deepEqual(press(page, 'Move up'), [{ ...at, action: 'move', from: 1, to: 0 }, ew], 'after the draft: the block\'s new index');
-  page.products.children[0].fire('mouseover');
+  hover(page, page.products.children[0]);
   assert.equal(toolbar(page).filter((e) => e.style.display !== 'none').length, 0, 'not a block: hidden');
+});
+
+test('block toolbar: crossing another block on the way to the toolbar doesn\'t move it', async () => {
+  const src = await script();
+  const page = homePage({ sections: published });
+  page.run(src);
+  page.editor('https://main--ew-headless--aemxsc.preview.da.live');
+  hover(page, page.faq.children[0]);
+  page.hero.children[1].fire('mouseover');
+  button(page, 'Move up').fire('mouseover');
+  page.timers.filter(([, ms]) => ms === 180).forEach(([fn]) => fn());
+  assert.ok(button(page, 'Select Faq'), 'still the FAQ\'s toolbar');
 });
 
 test('block toolbar: stays on screen for a block at the top of the viewport; the slide keeps the app\'s own transform and transition', async () => {
@@ -385,7 +399,7 @@ test('block toolbar: stays on screen for a block at the top of the viewport; the
   page.hero.getBoundingClientRect = () => ({ top: -400, left: 0, width: 300, height: 900, bottom: 500, right: 300 });
   page.run(src);
   page.editor('https://main--ew-headless--aemxsc.preview.da.live');
-  page.hero.children[0].fire('mouseover');
+  hover(page, page.hero.children[0]);
   const [ui] = toolbar(page);
   assert.ok(parseFloat(ui.style.top) + parseFloat(ui.children[0].style.top) >= 0, 'the bar is inside the viewport');
   page.faq.style.transform = 'translateX(-50%)';
@@ -405,7 +419,7 @@ test('block toolbar: SC Studio gets the actions it handles (move, delete); an ed
   page.timers.filter(([, ms]) => ms === 1500 || ms === 4000).forEach(([fn]) => fn());
   assert.ok(page.parent.posted.filter(([m, o]) => m.type === 'structured-content-ready' && o === '*').length >= 1, 'asks a slow editor again for its draft');
   page.editor('https://main--sc-studio--aemxsc.preview.da.live');
-  page.hero.children[1].fire('mouseover');
+  hover(page, page.hero.children[1]);
   assert.ok(button(page, 'Move down') && button(page, 'Delete'));
   assert.equal(button(page, 'Duplicate'), undefined);
   assert.equal(button(page, 'Add a block below'), undefined);
