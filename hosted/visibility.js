@@ -12,7 +12,9 @@
 import {
   findings as pageFindings, providerFindings, providerStatus, readableShare, renderedTextOf, visibilityScore,
 } from '../core/visibility.js';
-import { abvFindings, brandVisibility, publicUrl } from '../core/abv.js';
+import {
+  abvFindings, brandVisibility, pageWords, publicUrl,
+} from '../core/abv.js';
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const TIMEOUT_MS = 10000;
@@ -92,10 +94,12 @@ async function readHtml(url, fetchFn) {
  * Adobe Brand Visibility for the page's public URL, as the author (on when ABV_MCP_URL is set): its
  * summary and findings, or its error as one low finding.
  */
-async function brandFindings(env, url, token, fetchFn) {
+async function brandFindings(env, url, token, fetchFn, words) {
   if (!env.ABV_MCP_URL) return { brand: null, list: [] };
   try {
-    const brand = await brandVisibility(url, { endpoint: env.ABV_MCP_URL, token, fetchFn });
+    const brand = await brandVisibility(url, {
+      endpoint: env.ABV_MCP_URL, token, words, fetchFn,
+    });
     return { brand, list: abvFindings(brand) };
   } catch (e) {
     return { brand: null, list: [{ id: 'brand-visibility-error', severity: 'low', title: 'Adobe Brand Visibility didn\'t answer', detail: e.message }] };
@@ -111,11 +115,12 @@ export async function visibility(request, env, { token, fetchFn = fetch }) {
   const frontdoor = await siteHost(env, input, asUser);
   if (!frontdoor) throw fail(`${input.url.hostname} isn't ${input.site}'s front door or one of its channels`, 403);
   const started = Date.now();
-  const [{ html, robotsHeader }, renderedText, abv] = await Promise.all([
+  const [{ html, robotsHeader }, renderedText] = await Promise.all([
     readHtml(input.url, fetchFn),
     capturedText(env.RUNS, `${input.org}/${input.site}`, input.url.pathname).catch(() => ''),
-    brandFindings(env, publicUrl(input.url, frontdoor), token, fetchFn),
   ]);
+  // ABV's topics are kept to the page's: it needs the page's words first
+  const abv = await brandFindings(env, publicUrl(input.url, frontdoor), token, fetchFn, pageWords(`${html} ${renderedText}`));
   const own = pageFindings({ html, url: input.url.href, renderedText, robotsHeader });
   const outside = [...abv.list, ...await providerFindings(input.url.href, env, fetchFn)];
   console.log(`visibility ${input.org}/${input.site}${input.path}: ${own.length} findings, ${outside.length} from providers, ${Date.now() - started} ms`);

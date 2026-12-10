@@ -58,14 +58,23 @@ own Experience Workspace (IMS) token, so it shows what that author may see in AB
 - **Which URL**: the page's public URL. For a front door host, its KV config's `origin` with the page's path
   (`onboard-mux3.aemxsc.com/pricing` is asked about as `https://www.mux.com/pricing`); for a channel, its own
   URL. Never the query.
-- **What it asks**: ABV's AI Visibility dashboard (`get-ai-visibility-dashboard`, Semrush's cross-web data:
-  any domain, no tracked brand needed) for the bare domain, with its cited pages searched by the page's URL.
+- **What it asks**: ABV's AI Visibility (Semrush's cross-web data: any domain, no tracked brand needed), in
+  one `read-api` call: the dashboard for the bare domain with its cited pages searched by the page's URL; the
+  domain's **topics** for the page's subject (its last path segment: `/pricing` → "pricing"; none for the
+  home page), kept when half a topic's words are on the page (`relevant()`, the same source runs in ABV's
+  sandbox), at most 5; and the questions behind the **gap**: the topic with the most search volume where
+  the domain's AI visibility is under 10.
 - **What it returns**: `brand: { domain, month, visibility, mentions, mentionsChange, citedPages,
-  page: { url, prompts, markets } }`. `prompts` is the AI prompts citing the page, summed over markets (ABV
-  lists a page once per market; www, a trailing slash and the query don't count). A page no AI answer cites
-  is one medium finding, `brand-visibility-not-cited`. If ABV refuses or has no data, `brand` is null and
-  there's one low finding, `brand-visibility-error`.
-- Two MCP calls (initialize, then the tool), about 2 s, in parallel with reading the page.
+  page: { url, prompts, markets }, subject, topics: [{ name, visibility, volume }], gap: { name, visibility,
+  volume, prompts: [up to 3 questions] } | null }`. `prompts` is the AI prompts citing the page, summed over
+  markets (ABV lists a page once per market; www, a trailing slash and the query don't count). A page no AI
+  answer cites is one medium finding, `brand-visibility-not-cited`; the gap is another,
+  `brand-visibility-topic-gap`. If ABV refuses or has no data, `brand` is null and there's one low finding,
+  `brand-visibility-error`.
+- Not used: ABV's competitor gaps (topic and source opportunities). For a domain it doesn't track, its
+  suggested competitors are generic (apple.com, netflix.com for mux.com) and the gaps include off-topic and
+  unsafe topics, even filtered.
+- Two MCP calls (initialize, then the tool), 2 to 4 s, after reading the page (the topics need its words).
 
 ## Other providers
 
