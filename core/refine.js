@@ -5,7 +5,7 @@
  * and anything unsafe is ignored and reported.
  */
 import { plural } from '../importers/infer.js';
-import { mergeModels, role, titleOf } from './merge-models.js';
+import { fillRate, mergeModels, role, titleOf } from './merge-models.js';
 import { NAME, danglingReferences, decisionOf, slugify, validateProposal } from './proposal.js';
 import { kindOf, propertyFor } from './schema-map.js';
 
@@ -386,10 +386,18 @@ export function applyPatch(original, patch) {
 }
 
 /**
+ * Schema alignment: a merged model must fill at least ALIGNED of its fields on average, unless it is no more
+ * than EMPTIER below its members apart (weighted by records): those were as sparse already.
+ */
+const ALIGNED = 0.5;
+const EMPTIER = 0.1;
+
+/**
  * One of the review's merges, checked: two models or more, none a split list's items or named in Stardust, a free
  * name (a kept model's name makes it a member), a field map that keeps each field's kind (fields are otherwise
- * united, a field name with two kinds becomes two fields, and a variant tells the members apart), and no
- * reference left pointing at nothing. Returns { proposal, name, records } (a new proposal) or throws why not.
+ * united, a field name with two kinds becomes two fields, and a variant tells the members apart), no
+ * reference left pointing at nothing, and one shape: its records fill most of its fields (ALIGNED), unless its
+ * members were as empty apart. Returns { proposal, name, records } (a new proposal) or throws why not.
  */
 function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
   const names = [...new Set(merge ?? [])];
@@ -422,6 +430,16 @@ function mergeFromReview(p, { merge, into, title, reason, fieldMap = [] }) {
   const next = structuredClone(p);
   const r = mergeModels(next, names, into, title ?? titleOf(into), reason ?? `${names.length} models with the same kind of content: one type, a record each.`, { fieldMap: map });
   if (danglingReferences(next).length > danglingReferences(p).length) throw new Error('it would leave references to records that don\'t exist');
+  // schema alignment (as Stardust's decide skill): one type is one shape, not sections that only share a title
+  const merged = next.models.find((m) => m.name === r.name);
+  const variant = Object.keys(merged.schema.properties).filter((f) => /^variant\d*$/.test(f) && merged.schema.properties[f].enum);
+  const after = fillRate(merged.schema, next.records.filter((x) => x.model === r.name), variant);
+  const counts = members.map((m) => p.records.filter((x) => x.model === m.name).length);
+  const before = members.reduce((sum, m, i) => sum + fillRate(m.schema, p.records.filter((x) => x.model === m.name)) * counts[i], 0) / (counts.reduce((a, b) => a + b, 0) || 1);
+  if (after < ALIGNED && after < before - EMPTIER) {
+    const pct = (x) => `${Math.round(x * 100)}%`;
+    throw new Error(`its records would leave most of its ${Object.keys(merged.schema.properties).length - variant.length} fields empty (${pct(after)} filled, ${pct(before)} apart): different kinds of content, kept apart`);
+  }
   return { proposal: next, name: r.name, records: r.records };
 }
 

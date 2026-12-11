@@ -39,6 +39,17 @@ export function shapeOf(m) {
 /** Near-same: the same kinds, and at least 2/3 of their roles in common. */
 export const nearSame = (a, b) => sameSet(a.kinds, b.kinds) && jaccard(a.roles, b.roles) >= 2 / 3;
 
+/**
+ * How full a model's fields are: for each top-level field, the share of its records holding a value (a list:
+ * an item or more), averaged; 1 with no fields or records. `skip`: fields left out (a merge's variant).
+ */
+export function fillRate(schema, records, skip = []) {
+  const fields = Object.keys(schema?.properties ?? {}).filter((f) => !skip.includes(f));
+  if (!fields.length || !records.length) return 1;
+  const has = (v) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== '');
+  return fields.reduce((sum, f) => sum + records.filter((r) => has(r.data?.[f])).length / records.length, 0) / fields.length;
+}
+
 /** What the steps need to know about the proposal as it is now. */
 export function index(p) {
   const decision = new Map(p.decisions.filter((d) => d.model).map((d) => [d.model, d]));
