@@ -556,13 +556,14 @@ afterEach(() => Object.assign(globalThis, saved));
 
 function edge(config, records) {
   const set = [];
+  const attrs = [];
   const appended = [];
   globalThis.HTMLRewriter = class {
     constructor() { this.h = []; }
     on(selector, handlers) { this.h.push([selector, handlers]); return this; }
     transform(res) {
       for (const [selector, handlers] of this.h) {
-        handlers.element?.({ getAttribute: () => null, setAttribute() {}, removeAttribute() {}, setInnerContent: (v) => set.push([selector, v]), append: (html) => appended.push(html) });
+        handlers.element?.({ getAttribute: () => null, setAttribute: (k, v) => attrs.push([selector, k, v]), removeAttribute() {}, setInnerContent: (v) => set.push([selector, v]), append: (html) => appended.push(html) });
       }
       return res;
     }
@@ -577,8 +578,20 @@ function edge(config, records) {
     return new Response('<html><head></head><body></body></html>', { headers: { 'Content-Type': 'text/html' } });
   };
   const env = { KV: { get: async (k) => (k === `frontdoor:${HOST}` ? { origin: 'https://app.example', site: 'aemxsc/onboard-x', ...config } : null) } };
-  return { set, appended, go: (path) => worker.fetch(new Request(`https://${HOST}${path}`), env, {}) };
+  return { set, attrs, appended, go: (path) => worker.fetch(new Request(`https://${HOST}${path}`), env, {}) };
 }
+
+test('edge: an image in the Structured Content standard ({ src, alt }) shows its src, as a URL value does', async () => {
+  const config = { routes: { '/about': [
+    { selector: 'img.a', path: '/r/heroes/about', field: 'image', aue: 'media', sample: '' },
+    { selector: 'img.b', path: '/r/heroes/about', field: 'logo', aue: 'media', sample: '' },
+  ] } };
+  const fd = edge(config, { '/r/heroes/about': { image: { src: 'https://x.test/new.jpg', alt: 'A barn' }, logo: 'https://x.test/logo.png' } });
+  await fd.go('/about');
+  assert.deepEqual(fd.attrs.filter(([, k]) => k === 'src'), [['img.a', 'src', 'https://x.test/new.jpg'], ['img.b', 'src', 'https://x.test/logo.png']]);
+  const marks = JSON.parse(/<script type="application\/json" id="sc-frontdoor"[^>]*>(.*?)<\/script>/.exec(fd.appended.join(''))[1]);
+  assert.equal(marks[0].value, 'https://x.test/new.jpg', 'the browser script gets the src too');
+});
 
 const pageConfig = {
   routes: {

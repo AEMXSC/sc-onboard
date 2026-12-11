@@ -27,7 +27,8 @@ reading exactly as it does now.
    values (hardcoded strings, data files) or for the CMS call. Replace it with getRecord(path, tier) for a
    singleton or listRecords(model, folder, tier) for a collection, read ON THE SERVER (a Server Component,
    getServerSideProps, an Astro frontmatter, a loader). Map record fields to the props components already
-   take. Content rendered in the browser today must be read on the server now.
+   take (an image field is { src, alt }: pass imageSrc(value) where a URL is taken). Content rendered in
+   the browser today must be read on the server now.
 3. Pass the tier through: tierOf(searchParams) in pages, so ?tier=preview shows drafts.
 4. Mark what authors edit, from the bindings: spread scRecord(path) on the element rendered from a record
    and scField(field, aue, label) on each element showing a field with a non-null aue. Fields with

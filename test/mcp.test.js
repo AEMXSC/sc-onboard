@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { SC_API, modelToHtml } from '../core/apply.js';
 import { PROTOCOL_VERSIONS, TOOLS } from '../core/mcp.js';
 import { checkPath } from '../core/page-tools.js';
+import { standardSchema } from '../core/standard.js';
 import { mcp } from '../hosted/mcp.js';
 import { pageData, pageModel } from './fixtures/page-model.js';
 
@@ -14,13 +15,16 @@ const CATALOG = 'https://catalog.test/graphql';
 
 /** Experience Workspace, the SC API, AEM admin, Claude and a catalog, faked; every call recorded. */
 function fakeWorld({
-  sourceBus = false, versions = true, claude = { sections: [] }, config, sources,
+  sourceBus = false, versions = true, claude = { sections: [] }, config, sources, standard = false,
 } = {}) {
   const calls = [];
+  const model = standard
+    ? ['https://api.aem.live/aemxsc/sites/onboard-mux3/source/.da/forms/schemas/page.json', JSON.stringify(standardSchema({ name: 'page', title: 'Page', schema: pageModel }))]
+    : ['https://admin.da.live/source/aemxsc/onboard-mux3/.da/forms/schemas/page.html', modelToHtml(pageModel)];
   const store = new Map([
     [HOME, JSON.stringify({ metadata: { schemaName: 'page', title: 'Home' }, data: pageData() })],
     [PRICING, JSON.stringify({ metadata: { schemaName: 'page', title: 'Pricing' }, data: { title: 'Pricing', route: '/pricing', sections: [] } })],
-    ['https://admin.da.live/source/aemxsc/onboard-mux3/.da/forms/schemas/page.html', modelToHtml(pageModel)],
+    model,
     ['https://admin.da.live/source/aemxsc/onboard-mux3/mux/.blocks.json', JSON.stringify({ blocks: [{ name: 'hero', title: 'Hero', thumbnail: 'https://sc-onboard-api.test/api/blocks/aemxsc/onboard-mux3/hero.jpg' }] })],
   ]);
   const fetchFn = async (input, init = {}) => {
@@ -187,6 +191,11 @@ test('mcp: list_blocks: fields, thumbnails, and which blocks the app shows on th
   const unknown = await tool(bare, 'list_blocks', { site, path });
   assert.ok(unknown.data.blocks.every((b) => b.shown === null));
   assert.match(unknown.data.notes[0], /No front door/);
+});
+
+test('mcp: a Helix 6 site\'s page model in the Structured Content standard (.json on the Source Bus) is read as the .html one', async () => {
+  const { summary } = await tool(fakeWorld({ standard: true }), 'get_page', { site, path });
+  assert.match(summary, /^\/mux\/pages\/home \(Home, \/\): 3 blocks: hero, feature-grid, hero$/);
 });
 
 test('mcp: get_page reads the record; paths are checked and normalized; another org is refused', async () => {

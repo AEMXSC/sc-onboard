@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { aemAdminUrl, assetFileName, checkExisting, imageValues, missingReferences, modelFromHtml, modelToHtml, planApply, runApply } from '../core/apply.js';
+import { aemAdminUrl, assetFileName, checkExisting, imageValues, missingReferences, modelFromHtml, modelToHtml, planApply, runApply, schemaFormatOf } from '../core/apply.js';
 import { approved, danglingReferences, emptyProposal, slugify, validateProposal, withDecision } from '../core/proposal.js';
 import { aueType, kindOf, leafKinds, objectSchema, propertyFor, valuesAt } from '../core/schema-map.js';
 import { norm, score } from '../core/score.js';
@@ -276,6 +276,19 @@ test('apply: schema "standard": document schemas the SC SDK takes, .json on the 
   assert.match(planApply(p, { schema: 'standard' })[0].url, /\.da\/forms\/schemas\/hero\.html$/, 'a Helix 5 site keeps the .html page');
   assert.throws(() => planApply(p, { schema: 'v2' }), /schema must be/);
 
+  // the default: the standard, unless the site already has models in the older shape
+  const site = { org: 'aemxsc', site: 's' };
+  const lists = (files, pages = {}) => async (url) => {
+    if (url.endsWith('/schemas/') || url.endsWith('/schemas')) return files ? Response.json(files) : new Response('', { status: 404 });
+    return new Response(pages[url.split('/').pop()] ?? '', { status: 200 });
+  };
+  assert.equal(await schemaFormatOf(site, lists(null), true), 'standard', 'a new site');
+  assert.equal(await schemaFormatOf(site, lists([{ name: 'hero.html' }]), true), 'legacy', 'onboard-mux3');
+  assert.equal(await schemaFormatOf(site, lists([{ name: 'hero.html' }, { name: 'card.json' }]), true), 'standard');
+  assert.equal(await schemaFormatOf(site, lists([{ name: 'hero', ext: 'html' }], { 'hero.html': modelToHtml(models[0].schema) }), false), 'standard', 'Helix 5: the page says');
+  assert.equal(await schemaFormatOf(site, lists([{ name: 'hero', ext: 'html' }], { 'hero.html': modelToHtml({ type: 'object', properties: {} }) }), false), 'legacy');
+  await assert.rejects(schemaFormatOf(site, async () => new Response('', { status: 500 }), true), /HTTP 500/);
+
   const written = new Map();
   const ew = async (url, init) => {
     written.set(url, init);
@@ -292,9 +305,10 @@ test('apply: schema "standard": document schemas the SC SDK takes, .json on the 
 });
 
 test('standard: alt from the record, an empty image left out, the page model only wrapped', async () => {
-  const { standardRecord, standardSchema, IMAGE_REF } = await import('../core/standard.js');
+  const { dataSchemaOf, standardRecord, standardSchema, IMAGE_REF } = await import('../core/standard.js');
   const card = { name: 'card', title: 'Card', schema: objectSchema({ photo: { kind: 'image' }, photoAlt: { kind: 'text' }, items: { kind: 'list', fields: { icon: { kind: 'image' } } } }) };
   assert.deepEqual(standardSchema(card).properties.data.properties.photo, { title: 'Photo', $ref: IMAGE_REF });
+  assert.deepEqual(leafKinds(dataSchemaOf(standardSchema(card))), leafKinds(card.schema), 'read back, the kinds are the same');
   assert.equal(standardSchema(card).properties.data.properties.items.items.title, 'Items item');
   assert.deepEqual(standardRecord(card, { photo: 'https://x.test/a.jpg', photoAlt: 'A cat', items: [{ icon: '' }, { icon: 'https://x.test/i.svg' }] }),
     { photo: { src: 'https://x.test/a.jpg', alt: 'A cat' }, photoAlt: 'A cat', items: [{}, { icon: { src: 'https://x.test/i.svg' } }] });

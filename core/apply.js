@@ -14,7 +14,7 @@
  */
 import { approved, danglingReferences, validateProposal } from './proposal.js';
 import { leafKinds, valuesAt } from './schema-map.js';
-import { standardRecord, standardSchema } from './standard.js';
+import { isDocumentSchema, standardRecord, standardSchema } from './standard.js';
 import { authorOrigin, damTarget, uploadToAem } from './aem-assets.js';
 
 export const DA_ADMIN = 'https://admin.da.live';
@@ -51,6 +51,25 @@ export function modelFromHtml(html) {
   const code = /<code>([\s\S]*?)<\/code>/.exec(html ?? '')?.[1];
   if (!code) return null;
   return JSON.parse(code.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+}
+
+/**
+ * The shape to write a site's models in: "standard" (core/standard.js), unless the site already has
+ * models in the older one (data schemas), which it keeps, so one site never mixes the two. A Helix 6
+ * site's standard models are .json; elsewhere both are .html, so one is read to tell them apart.
+ */
+export async function schemaFormatOf({ org, site }, fetchFn, sourceBus) {
+  const folder = '.da/forms/schemas';
+  const res = await fetchFn(sourceBus ? `https://api.aem.live/${org}/sites/${site}/source/${folder}/` : `${DA_ADMIN}/list/${org}/${site}/${folder}`, { cache: 'no-store' });
+  if (res.status === 404) return 'standard'; // no models yet
+  if (!res.ok) throw new Error(`Listing the site's models returned HTTP ${res.status}`);
+  const files = (await res.json()).map((i) => (i.ext ? `${i.name}.${i.ext}` : i.name));
+  const html = files.filter((f) => f.endsWith('.html'));
+  if (!html.length || (sourceBus && files.some((f) => f.endsWith('.json')))) return 'standard';
+  if (sourceBus) return 'legacy';
+  const page = await fetchFn(`${DA_ADMIN}/source/${org}/${site}/${folder}/${html[0]}`, { cache: 'no-store' });
+  if (!page.ok) throw new Error(`Reading the site's model ${html[0]} returned HTTP ${page.status}`);
+  return isDocumentSchema(modelFromHtml(await page.text())) ? 'standard' : 'legacy';
 }
 
 /** The image values of a record: [pointer, url] for image fields, list items included. */

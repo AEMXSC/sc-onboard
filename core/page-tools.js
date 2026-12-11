@@ -9,14 +9,15 @@
  *   compose      (input) => core/compose.js composePage's answer
  *
  *   records      read and written as JSON through the SC API (as Apply and drift's Take: the SC API turns them
- *                into Experience Workspace's structured content HTML and back), the model from
- *                /.da/forms/schemas/<schemaName>.html, the block catalog from <root>/.blocks.json
+ *                into Experience Workspace's structured content HTML and back), the model from a Helix 6 site's
+ *                /.da/forms/schemas/<schemaName>.json (the standard) or its .html, the block catalog from <root>/.blocks.json
  *   writes       one per call: the record read fresh, changed, saved as a version first (when the site's
  *                versions API takes it), written once. Nothing is previewed or published.
  * Each tool returns { summary, data } (a one-line sentence and compact JSON) or throws with a status.
  */
 import { SC_API, DA_ADMIN, modelFromHtml, runApply } from './apply.js';
 import { composeInput } from './compose.js';
+import { dataSchemaOf } from './standard.js';
 import {
   parseSources, searchCatalog, sourcesKey,
 } from './data-sources.js';
@@ -106,18 +107,34 @@ export function pageTools({
     if (!doc.metadata || !doc.data || typeof doc.data !== 'object') throw fail(`${path} isn't a structured content record`);
     const schemaName = doc.metadata.schemaName ?? 'page';
     if (!NAME.test(schemaName)) throw fail(`${path} has a model name this can't read: ${schemaName}`);
-    const res = await daFetch(`${DA_ADMIN}/source/${org}/${site}/.da/forms/schemas/${schemaName}.html`, { cache: 'no-store' });
-    if (!res.ok) throw fail(`The page's model (${schemaName}) couldn't be read: Experience Workspace answered ${res.status}`, res.status === 401 ? 401 : 502);
+    const model = await readModel(site, schemaName);
+    return {
+      site, path, doc, data: doc.data, schemaName, blocks: pageBlocks(model),
+    };
+  }
+
+  /**
+   * A model as a data schema: a Helix 6 site's .json on the Source Bus (the Structured Content standard,
+   * unwrapped), else its .html page.
+   */
+  async function readModel(site, name) {
+    const json = await daFetch(`https://api.aem.live/${org}/sites/${site}/source/.da/forms/schemas/${name}.json`, { cache: 'no-store' }).catch(() => null);
+    if (json?.status === 401) throw fail('Your Experience Workspace sign-in expired: sign in again', 401);
+    if (json?.ok) {
+      const model = await json.json().catch(() => null);
+      if (!model) throw fail(`The page's model (${name}) isn't readable JSON`, 502);
+      return dataSchemaOf(model);
+    }
+    const res = await daFetch(`${DA_ADMIN}/source/${org}/${site}/.da/forms/schemas/${name}.html`, { cache: 'no-store' });
+    if (!res.ok) throw fail(`The page's model (${name}) couldn't be read: Experience Workspace answered ${res.status}`, res.status === 401 ? 401 : 502);
     let model;
     try {
       model = modelFromHtml(await res.text());
     } catch {
       model = null;
     }
-    if (!model) throw fail(`The page's model (${schemaName}) isn't readable JSON`, 502);
-    return {
-      site, path, doc, data: doc.data, schemaName, blocks: pageBlocks(model),
-    };
+    if (!model) throw fail(`The page's model (${name}) isn't readable JSON`, 502);
+    return model;
   }
 
   /** Writes the changed record once, after saving a version of it. */

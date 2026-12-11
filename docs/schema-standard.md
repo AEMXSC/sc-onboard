@@ -7,9 +7,8 @@ is the SC SDK's [schema spec](https://github.com/adobe/da-sc-sdk/blob/main/docs/
 [adobe-rnd/aem-apps](https://github.com/adobe-rnd/aem-apps/blob/main/tools/apps/schema-editor/docs/spec.md).
 
 **Decision (December 2026):** new projects start from the standard. Our additions (the
-annotations below) are kept as extensions on top of it, not as a separate format. SC Studio reads
-the standard; SC Onboard writes it with `apply --schema standard`, and still writes the older
-shape by default (see "Where SC Onboard differs today").
+annotations below) are kept as extensions on top of it, not as a separate format. SC Onboard
+writes the standard by default and SC Studio reads it (see "Where SC Onboard differs today").
 
 ## What the standard is
 
@@ -37,20 +36,27 @@ shape by default (see "Where SC Onboard differs today").
 
 ## Where SC Onboard differs today
 
-Apply writes the standard when asked: `sc-onboard apply <run> --schema standard` (`core/standard.js`).
-The default is still the older shape, until the front door and SC Studio's image cards read
-`{ src, alt }` images (see below). `node scripts/standard-check.mjs --proposal <proposal.json>`
-checks both shapes with the SDK.
+Apply writes the standard (`core/standard.js`): the CLI, the Onboard screen and the hosted
+runner. A site that already has models in the older shape keeps that shape, so one site never
+mixes the two (`schemaFormatOf`; `--schema standard|legacy` in the CLI, `schema` in the API, to
+choose). `node scripts/standard-check.mjs --proposal <proposal.json>` checks both shapes with the SDK.
+
+Everything that reads a record's images takes `{ src, alt }` as well as a URL:
+- **The front door:** an image binding shows the `src`.
+- **SC Studio:** EW's SDK draws the field as a group with `src` and `alt`, and `assets.js` turns
+  `src` into the image card.
+- **The page tools** (`core/page-tools.js`): they read a Helix 6 site's `.json` model first.
+- **The app's code:** `imageSrc(value)` in `templates/sc.ts`.
 
 **mux.com, December 2026.** The same 17 approved models (`runs/mux-com`), as each shape:
 
-| | Before: `.html` data schemas (`aemxsc/onboard-mux3`) | After: `--schema standard` (`aemxsc/onboard-mux-std`) |
+| | Before: `.html` data schemas (`aemxsc/onboard-mux3`) | After: the standard (`aemxsc/onboard-mux-std`) |
 |---|---|---|
 | Files | `.da/forms/schemas/*.html`: the Schema Editor shows "No schemas yet" on a Helix 6 site | `.da/forms/schemas/*.json` on the Source Bus: the Schema Editor lists them |
 | SDK warnings | 62: 17 `missing-document-schema`, 25 `missing-title`, 18 `unsupported-semantic-type`, 2 `invalid-key` | 4: 2 references, 2 `invalid-key` (fixed in the importer: a fresh run, `runs/mux-std`, has 0) |
 | Can't compile | 1, the page model | 1, the page model |
 
-**What standard mode does:**
+**What the standard shape does:**
 - **Models:** document schemas. On Helix 6 they are written as `.json` to the Source Bus; elsewhere as the `.html` code block.
 - **Images:** the shared Image `$ref`. A record holds `{ src, alt }`, with `alt` taken from its `<field>Alt` field. The `<field>Alt` field stays, because the app's bindings use it.
 - **Titles:** every node gets one.
@@ -63,9 +69,8 @@ Still different:
 
 | What | Why | When |
 |---|---|---|
-| The page model doesn't compile (`unsupported-composition`) | Its sections are a list of several models (`items.oneOf`); the standard has no such list yet. Standard mode only wraps it, and its page records stay as they are | When the standard has a list of several models, or the page builder stores sections another way |
+| The page model doesn't compile (`unsupported-composition`) | Its sections are a list of several models (`items.oneOf`); the standard has no such list yet. Only the page model is wrapped, and its page records stay as they are | When the standard has a list of several models, or the page builder stores sections another way |
 | References keep `x-semantic-type: reference` (a warning) | The standard has no record-to-record type; SC Studio's record picker and EW Headless's publish find references by it | When the standard has a reference type |
-| Standard mode is opt-in, CLI only | The front door fills images from string values, and SC Studio draws image cards for `x-semantic-type: asset` | After both read `{ src, alt }`; then it becomes the default, also for the Onboard screen and the hosted runner |
 
 ### What the warnings were (the older shape)
 
@@ -86,8 +91,10 @@ ignores `x-reference` itself; only `x-semantic-type: reference` is reported.
 - `live.js` reads a Helix 6 site's `.da/forms/schemas/{name}.json` from the Source Bus first,
   then the `.html`, and unwraps a document schema to its data schema (`metadata-schema.js`
   `dataSchemaOf`).
-- `annotations.js` finds image cards and the record picker by `x-semantic-type: asset` and
-  `reference`, so a shared Image field gets no image card yet.
+- `annotations.js` finds the record picker by `x-semantic-type: reference`. A shared Image field
+  opens as an image card: EW's SDK draws it as a group with `src` and `alt`, and `assets.js` cards
+  the `src`. The Outline shows it as an image, and selecting the image in the app goes to its card
+  (AEMXSC/sc-studio#45).
 - The form engine already loads the platform's SDK (`da.live/nx/deps/da-sc-sdk`), which accepts
   document schemas.
 

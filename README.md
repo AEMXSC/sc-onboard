@@ -74,7 +74,7 @@ cd examples/testbed && npm install && npm run build && npm start
 node runner/cli.mjs run http://localhost:3200/ --site <org>/<site> --root ridgeline
 node runner/cli.mjs serve                          # http://localhost:4300/onboard/ : review, report, apply
 node runner/cli.mjs apply <run>                    # dry run; --write to write
-node runner/cli.mjs apply <run> --schema standard  # the SC SDK's document schemas (docs/schema-standard.md)
+node runner/cli.mjs apply <run> --schema legacy    # the older shape (default: the standard, docs/schema-standard.md)
 node scripts/standard-check.mjs --proposal runs/<run>/proposal.json   # the SDK's view, legacy vs standard
 node runner/cli.mjs pr <run> --repo <owner/repo | folder> [--app-dir sub/folder]   # prepare the app's changes
 node runner/cli.mjs pr <run> --open                # commit, push, open the PR

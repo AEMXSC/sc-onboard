@@ -13,8 +13,9 @@
  *   GET  /api/runs/:name/proposal        proposal.json
  *   PUT  /api/runs/:name/decisions       { id, decision }
  *   GET  /api/runs/:name/screenshots/:n  a page screenshot
- *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex }, then the front door's config;
- *                                        then VerifyWorkflow measures each bound page's coverage in a browser
+ *   POST /api/runs/:name/apply           { write, assets, publish, buildIndex, schema? }, then the front door's config;
+ *                                        then VerifyWorkflow measures each bound page's coverage in a browser.
+ *                                        schema: "standard" | "legacy" (default: the standard, unless the site has older models)
  *   POST /api/runs/:name/pr              { repo?, appDir? }: prepare the app's code changes in a container (PrWorkflow)
  *   POST /api/runs/:name/pr/open         commit them on sc/onboard-<run> as the GitHub App and open the PR
  *   GET  /api/runs/:name/drift           drift.json: what the app changed since the import
@@ -35,7 +36,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { Buffer } from 'node:buffer';
 import { launch } from '@cloudflare/playwright';
-import { applyAll, checkExisting, missingReferences, planApply, splitWrites } from '../core/apply.js';
+import { applyAll, checkExisting, missingReferences, planApply, schemaFormatOf, splitWrites } from '../core/apply.js';
 import { crawl } from '../core/crawl.js';
 import { dueRuns } from '../core/drift.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
@@ -386,8 +387,13 @@ async function apply(request, env, name, token) {
   const proposal = await readJson(env.RUNS, `runs/${name}/proposal.json`);
   if (!proposal) return json({ error: 'No proposal yet' }, 404);
   if (o.assets === 'aem') return json({ error: 'AEM Assets needs an AEM token: use EW media here, or the local runner' }, 400);
-  const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew' });
-  const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`];
+  // Source Bus (Helix 6) sites answer the admin ping with x-api-upgrade-available; a site not made yet will be (createSite)
+  const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
+  const sourceBus = ping?.status === 404 || (ping?.headers.has('x-api-upgrade-available') ?? false);
+  // the Structured Content standard, unless the site already has models in the older shape
+  const schema = ['legacy', 'standard'].includes(o.schema) ? o.schema : await schemaFormatOf(proposal.site, authed(token), sourceBus);
+  const ops = planApply(proposal, { publish: o.publish !== false, buildIndex: Boolean(o.buildIndex), assets: o.assets === 'keep' ? 'keep' : 'ew', schema, sourceBus });
+  const log = [`plan: ${ops.length} writes → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}${schema === 'legacy' ? ' (the site\'s models are in the older shape: kept)' : ''}`];
   const dangling = danglingReferences(proposal);
   if (dangling.length) log.push(`note: ${dangling.length} references to set-aside records (${dangling.slice(0, 3).map((d) => d.to).join(', ')}${dangling.length > 3 ? '…' : ''}): Write stops unless those records are already in Experience Workspace. Keep their models, or set aside the records that reference them.`);
   if (!o.write) return json({ dryRun: true, log, ops: ops.map(({ op, label, url }) => ({ op, label, url })), setupSite: `On Write, the front door is also added to the site's channels, and the org's config gets a row so records in /${proposal.site.org}/${proposal.site.site}${proposal.site.root} open in SC Studio instead of the document editor (add only, backed up first).${proposal.pages?.length ? ` With page records, the block picker's catalog is written to ${proposal.site.root}/.blocks.json, with thumbnails from the crawl's screenshots.` : ''}` });
@@ -438,8 +444,6 @@ async function apply(request, env, name, token) {
     return json({ error: `These models already exist with a different shape: ${conflicts.join(', ')}` }, 409);
   }
   if (Object.keys(backups).length) await env.RUNS.put(`runs/${name}/backup-${Date.now()}.json`, JSON.stringify(backups));
-  const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
-  const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
   const results = await writeAll(env, name, token, ops, { fetchFn, sourceBus, log, progress });
   // the query index is for the app's lists; without it, the records, the front door and SC Studio still work
   const indexOps = new Set(ops.filter((o) => o.op === 'index').map((o) => o.label));

@@ -12,6 +12,7 @@ workers_dev = true
 routes = [
   { pattern = "onboard-contentful.aemxsc.com", custom_domain = true },
   { pattern = "onboard-sanity-demo.aemxsc.com", custom_domain = true }, # a second address for a test (Dec 2026)
+  { pattern = "onboard-mux-std.aemxsc.com", custom_domain = true }, # mux.com in the Structured Content standard, beside onboard-mux3 (docs/schema-standard.md)
 ]
 
 [[kv_namespaces]]
