@@ -32,7 +32,7 @@
 import { isEntity } from './consolidate.js';
 import { withVariants } from './personalize.js';
 import { index, titleOf, unusedName } from './merge-models.js';
-import { slugify } from './proposal.js';
+import { decisionOf, slugify } from './proposal.js';
 import { propertyFor, referencesTo } from './schema-map.js';
 
 const PAGE = 'page';
@@ -234,24 +234,36 @@ function pageModel(p, defs, headings, lists = new Map()) {
 /**
  * Records classified as part of the sections that reference them (why.foldInto, core/classify.js): a list whose
  * items hold only a reference to them holds their fields instead, their bindings follow (<list>/<j>/<field>), and
- * the model goes once no record of it is left.
+ * the model goes once no record of it is left. Deepest first, so a chain (a bullet in a column in a section)
+ * folds all the way in.
  */
 function fold(p, changes) {
-  for (const d of p.decisions.filter((x) => x.why?.foldInto && x.verdict === 'page')) {
+  let todo = p.decisions.filter((x) => x.why?.foldInto && x.verdict === 'page');
+  const order = [];
+  while (todo.length) {
+    const ready = todo.filter((d) => !todo.some((x) => x !== d && x.why.foldInto.includes(d.model)));
+    order.push(...(ready.length ? ready : todo)); // a cycle (none expected): as it comes
+    todo = ready.length ? todo.filter((d) => !ready.includes(d)) : [];
+  }
+  for (const d of order) {
     const m = p.models.find((x) => x.name === d.model);
     if (!m) continue;
     const mine = new Map(p.records.filter((r) => r.model === m.name).map((r) => [r.path, r]));
-    for (const parent of p.records.filter((r) => d.why.foldInto.includes(r.model))) {
-      const pm = p.models.find((x) => x.name === parent.model);
-      for (const list of referencesTo(pm.schema, m.name).lists) {
-        const field = Object.keys(pm.schema.properties[list].items.properties)[0];
-        parent.data[list] = (parent.data[list] ?? []).map((item, j) => {
-          const r = mine.get(item?.[field]);
-          if (!r) return item;
-          p.bindings = p.bindings.map((b) => (b.path === r.path ? { ...b, path: parent.path, field: `${list}/${j}/${b.field}` } : b));
-          mine.delete(r.path);
-          return r.data;
-        });
+    for (const pm of p.models.filter((x) => d.why.foldInto.includes(x.name))) {
+      const lists = referencesTo(pm.schema, m.name).lists;
+      for (const parent of p.records.filter((r) => r.model === pm.name)) {
+        for (const list of lists) {
+          const field = Object.keys(pm.schema.properties[list].items.properties)[0];
+          parent.data[list] = (parent.data[list] ?? []).map((item, j) => {
+            const r = mine.get(item?.[field]);
+            if (!r) return item;
+            p.bindings = p.bindings.map((b) => (b.path === r.path ? { ...b, path: parent.path, field: `${list}/${j}/${b.field}` } : b));
+            mine.delete(r.path);
+            return r.data;
+          });
+        }
+      }
+      for (const list of lists) {
         pm.schema.properties[list] = { ...pm.schema.properties[list], items: { type: 'object', title: m.title ?? m.name, ...(m.schema.required ? { required: m.schema.required } : {}), properties: m.schema.properties } };
       }
     }
@@ -262,6 +274,31 @@ function fold(p, changes) {
       p.decisions = p.decisions.filter((x) => x !== d);
     }
     changes.push(`${m.name}: part of ${d.why.foldInto.join(', ')}, ${folded.length} record${folded.length === 1 ? '' : 's'} folded into ${d.why.foldInto.length > 1 ? 'them' : 'it'}`);
+  }
+}
+
+/**
+ * A page section's references to content left in the app (a skipped model's records: navigation inside a section,
+ * a demo's output) point at nothing written: the reference goes, and the field too when no record holds one.
+ */
+function dropLeftOut(p, changes) {
+  const skipped = new Set(p.decisions.filter((d) => d.model && decisionOf(p, d) === 'skip').map((d) => d.model));
+  const gone = new Set(p.records.filter((r) => skipped.has(r.model)).map((r) => r.path));
+  for (const d of p.decisions.filter((x) => x.verdict === 'page' && !skipped.has(x.model))) {
+    const m = p.models.find((x) => x.name === d.model);
+    if (!m) continue;
+    for (const name of skipped) {
+      for (const f of Object.keys(m.schema.properties).filter((k) => (m.schema.properties[k]['x-reference']?.schemas ?? []).includes(name))) {
+        const holders = p.records.filter((r) => r.model === m.name && gone.has(r.data[f]));
+        if (!holders.length) continue;
+        holders.forEach((r) => { delete r.data[f]; });
+        if (!p.records.some((r) => r.model === m.name && r.data[f] != null)) {
+          delete m.schema.properties[f];
+          if (m.fieldSources) delete m.fieldSources[f];
+        }
+        changes.push(`${m.name}.${f}: pointed at ${name}, left in the app: dropped (${holders.length} record${holders.length === 1 ? '' : 's'})`);
+      }
+    }
   }
 }
 
@@ -301,6 +338,7 @@ export function assemblePages(proposal, { capture = null } = {}) {
   const existing = p.models.find((m) => m.name === PAGE);
   if (existing && !index(p).crawled(existing)) return { proposal, changes: ['Pages not assembled: the app already has a "page" model'] };
   moveAside(p);
+  dropLeftOut(p, changes);
   fold(p, changes);
   const ctx = context(p, capture);
   const byRoute = pick(p, ctx, changes);

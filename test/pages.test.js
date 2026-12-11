@@ -324,6 +324,60 @@ test('assemblePages, classified: records only a page section references (a split
   assert.match(changes.join('\n'), /step: part of how-it-works, 3 records folded into it/);
 });
 
+test('assemblePages, classified: folding covers every record of a parent model, and chains fold all the way in', () => {
+  const p = emptyProposal({ url: 'https://acme.example/', name: 'acme', org: 'aemxsc', site: 'onboard-acme', root: '/acme' });
+  const ref = (name) => ({ kind: 'list', fields: { [name]: { kind: 'reference', schemas: [name] } } });
+  const model = (name, fields, follows) => {
+    p.models.push({ name, title: name, kind: 'collection', folder: `${name}s`, schema: objectSchema(fields), fieldSources: Object.fromEntries(Object.keys(fields).map((f) => [f, 'dom'])) });
+    p.decisions.push({ id: name, model: name, decision: 'model', reason: 'test', confidence: 0.9, ...(follows ? { follows } : {}) });
+  };
+  model('block', { heading: { kind: 'text' }, columns: ref('column') });
+  model('column', { title: { kind: 'text' }, bullets: ref('bullet') }, 'block');
+  model('bullet', { text: { kind: 'text' } }, 'column');
+  const record = (model, path, data, route, field, sample) => {
+    p.records.push({ path, model, title: path, data });
+    p.bindings.push({ route, selector: `main > .${path.replace(/\//g, '-')}`, path, field, aue: 'text', sample });
+  };
+  for (const [b, route] of [['b1', '/'], ['b2', '/about']]) {
+    const columns = [1, 2].map((c) => `/acme/columns/${b}c${c}`);
+    record('block', `/acme/blocks/${b}`, { heading: `Block ${b}`, columns: columns.map((column) => ({ column })) }, route, 'heading', `Block ${b}`);
+    columns.forEach((cp) => {
+      const bullets = [1, 2].map((n) => `/acme/bullets/${cp.split('/').at(-1)}x${n}`);
+      record('column', cp, { title: `Column ${cp}`, bullets: bullets.map((bullet) => ({ bullet })) }, route, 'title', `Column ${cp}`);
+      bullets.forEach((bp) => record('bullet', bp, { text: `Bullet ${bp}` }, route, 'text', `Bullet ${bp}`));
+    });
+  }
+  const c = classify(p);
+  assert.deepEqual(c.summary.models.map((m) => [m.name, m.verdict]), [['block', 'page'], ['column', 'page'], ['bullet', 'page']]);
+  const { proposal: out } = assemblePages(c.proposal);
+  assert.deepEqual(validateProposal(out), []);
+  assert.deepEqual(danglingReferences(out), []);
+  assert.deepEqual(approved(out).models.map((m) => m.name), ['page']);
+  for (const [path, b] of [['/acme/pages/home', 'b1'], ['/acme/pages/about', 'b2']]) {
+    const [section] = out.records.find((r) => r.path === path).data.sections;
+    assert.deepEqual(section.columns[1], { title: `Column /acme/columns/${b}c2`, bullets: [{ text: `Bullet /acme/bullets/${b}c2x1` }, { text: `Bullet /acme/bullets/${b}c2x2` }] });
+    assert.ok(out.bindings.some((x) => x.path === path && x.field === 'sections/0/columns/1/bullets/0/text'), `${path}: the bullet's binding followed it`);
+  }
+});
+
+test('assemblePages, classified: a section\'s reference to content left in the app is dropped, not left dangling', () => {
+  const p = emptyProposal({ url: 'https://acme.example/', name: 'acme', org: 'aemxsc', site: 'onboard-acme', root: '/acme' });
+  p.models.push(
+    { name: 'intro', title: 'Intro', kind: 'singleton', folder: 'intros', schema: objectSchema({ heading: { kind: 'text' }, nav: { kind: 'reference', schemas: ['main29'] } }), fieldSources: { heading: 'dom', nav: 'dom' } },
+    { name: 'main29', title: 'main29', kind: 'singleton', folder: 'main29s', schema: objectSchema({ link: { kind: 'text' } }), fieldSources: { link: 'dom' } },
+  );
+  p.decisions.push({ id: 'intro', model: 'intro', decision: 'singleton', reason: 'test', confidence: 0.9 }, { id: 'main29', model: 'main29', decision: 'skip', reason: 'Feature navigation.', confidence: 0.9 });
+  p.records.push({ path: '/acme/intros/default', model: 'intro', title: 'Intro', data: { heading: 'Video, simply', nav: '/acme/main29s/item' } }, { path: '/acme/main29s/item', model: 'main29', title: 'Nav', data: { link: 'Uploads' } });
+  p.bindings.push({ route: '/', selector: 'main > section.intro > h2', path: '/acme/intros/default', field: 'heading', aue: 'text', sample: 'Video, simply' },
+    { route: '/', selector: 'main > section.intro > nav > a', path: '/acme/main29s/item', field: 'link', aue: 'text', sample: 'Uploads' });
+  const { proposal: out, changes } = assemblePages(classify(p).proposal);
+  assert.deepEqual(validateProposal(out), []);
+  assert.deepEqual(danglingReferences(out), []);
+  assert.deepEqual(out.records.find((r) => r.model === 'page').data.sections[0], { _type: 'intro', _key: out.records.find((r) => r.model === 'page').data.sections[0]._key, heading: 'Video, simply' });
+  assert.ok(!('nav' in out.models.find((m) => m.name === 'page').schema.$defs.intro.properties), 'no record holds one: the field goes');
+  assert.match(changes.join('\n'), /intro\.nav: pointed at main29, left in the app: dropped \(1 record\)/);
+});
+
 test('assemblePages (mux.com crawl, when present): valid, document order, every value reachable', { skip: !existsSync(MUX) && 'no mux capture here' }, () => {
   const capture = load(MUX);
   const before = consolidate(importDom(capture, { org: 'aemxsc', site: 'onboard-mux', root: '/mux', name: 'mux' })).proposal;
