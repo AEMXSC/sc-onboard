@@ -6,6 +6,7 @@ import { consolidate } from '../core/consolidate.js';
 import { frontdoorConfig } from '../core/frontdoor.js';
 import { onboard, runOptions } from '../core/onboard.js';
 import { assemblePages, pagePath } from '../core/pages.js';
+import { classify } from '../core/classify.js';
 import { approved, danglingReferences, emptyProposal, validateProposal } from '../core/proposal.js';
 import { leafKinds, objectSchema } from '../core/schema-map.js';
 import { importDom } from '../importers/dom.js';
@@ -253,6 +254,76 @@ test('runOptions: assemble is off unless asked; onboard notes the assembly on th
 });
 
 const MUX = 'c:/dev/adobe/sc-onboard/runs/mux-local5/capture.json';
+test('assemblePages, classified (mux.com crawl, when present): valid, document order, every value reachable, fewer models', { skip: !existsSync(MUX) && 'no mux capture here' }, () => {
+  const capture = load(MUX);
+  const before = classify(consolidate(importDom(capture, { org: 'aemxsc', site: 'onboard-mux', root: '/mux', name: 'mux' })).proposal).proposal;
+  const { proposal: p } = assemblePages(before, { capture });
+  assert.deepEqual(validateProposal(p), []);
+  assertDomOrder(p, capture);
+  assertReachable(before, p);
+  const config = frontdoorConfig(p, {});
+  planApply(p, { assets: 'keep' });
+  const lists = Object.entries(p.models.find((m) => m.name === 'page').schema.$defs).filter(([, d]) => d.properties.items?.type === 'array' && !(d.properties.items.items.properties ?? {})._type);
+  assert.ok(lists.length, 'cards became list sections');
+  const sub = Object.values(config.routes).flat().find((b) => /^items\/\d+\//.test(b.sub ?? ''));
+  assert.ok(sub?.key, 'the front door finds a card by its section key and items/<j>/<field>');
+  const plain = assemblePages(consolidate(importDom(capture, { org: 'aemxsc', site: 'onboard-mux', root: '/mux', name: 'mux' })).proposal, { capture }).proposal;
+  assert.ok(approved(p).models.length < approved(plain).models.length, `${approved(p).models.length} models classified, ${approved(plain).models.length} without`);
+});
+
+test('assemblePages, classified: a page model\'s cards become one list section; structured models stay', () => {
+  const p = emptyProposal({ url: 'https://acme.example/', name: 'acme', org: 'aemxsc', site: 'onboard-acme', root: '/acme' });
+  const add = (name, fields, rows) => {
+    p.models.push({ name, title: name, kind: rows.length > 1 ? 'collection' : 'singleton', folder: `${name}s`, schema: objectSchema(Object.fromEntries(Object.entries(fields).map(([f, kind]) => [f, { kind }]))), fieldSources: Object.fromEntries(Object.keys(fields).map((f) => [f, 'dom'])) });
+    p.decisions.push({ id: name, model: name, decision: rows.length > 1 ? 'model' : 'singleton', reason: 'test', confidence: 0.9 });
+    rows.forEach((data, i) => {
+      const path = `/acme/${name}s/${name}-${i + 1}`;
+      p.records.push({ path, model: name, title: path, data });
+      for (const [f, v] of Object.entries(data)) p.bindings.push({ route: '/', selector: `main > section.${name}s > div:nth-child(${i + 1}) > .${f}`, path, field: f, aue: 'text', sample: v });
+    });
+  };
+  add('hero', { headline: 'text' }, [{ headline: 'Video, simply' }]);
+  add('tile', { title: 'text', text: 'long-text' }, [{ title: 'Upload', text: 'Any format.' }, { title: 'Stream', text: 'Anywhere.' }]);
+  add('logo', { name: 'text' }, [{ name: 'Acme' }, { name: 'Globex' }, { name: 'Initech' }]);
+  const c = classify(p);
+  assert.deepEqual(c.summary.models.map((m) => [m.name, m.verdict]), [['hero', 'page'], ['tile', 'page'], ['logo', 'structured']]);
+  const { proposal: out } = assemblePages(c.proposal);
+  assert.deepEqual(validateProposal(out), []);
+  assertReachable(c.proposal, out);
+  assert.deepEqual(approved(out).models.map((m) => m.name).sort(), ['logo', 'page']);
+  const home = out.records.find((r) => r.path === '/acme/pages/home');
+  assert.deepEqual(home.data.sections.map((s) => s._type), ['hero', 'tiles']);
+  assert.deepEqual(home.data.sections[1].items, [{ title: 'Upload', text: 'Any format.' }, { title: 'Stream', text: 'Anywhere.' }]);
+  assert.ok(out.bindings.some((b) => b.path === home.path && b.field === 'sections/1/items/1/text'));
+  const def = out.models.find((m) => m.name === 'page').schema.$defs.tiles;
+  assert.equal(def.properties._type.const, 'tiles');
+  assert.deepEqual(Object.keys(def.properties.items.items.properties), ['title', 'text']);
+  assert.equal(composeModelOf(out.models.find((m) => m.name === 'page').schema).modelOf(home.data.sections[1]), def, 'SC Studio\'s Compose finds the list type');
+});
+
+test('assemblePages, classified: records only a page section references (a split list) fold into that section', () => {
+  const p = emptyProposal({ url: 'https://acme.example/', name: 'acme', org: 'aemxsc', site: 'onboard-acme', root: '/acme' });
+  p.models.push(
+    { name: 'how-it-works', title: 'How it works', kind: 'singleton', folder: 'how-it-works', schema: objectSchema({ heading: { kind: 'text' }, steps: { kind: 'list', fields: { step: { kind: 'reference', schemas: ['step'] } } } }), fieldSources: { heading: 'dom', steps: 'dom' } },
+    { name: 'step', title: 'Step', kind: 'collection', folder: 'steps', schema: objectSchema({ title: { kind: 'text' } }), fieldSources: { title: 'dom' } },
+  );
+  p.decisions.push({ id: 'how-it-works', model: 'how-it-works', decision: 'singleton', reason: 'test', confidence: 0.9 }, { id: 'step', model: 'step', decision: 'model', reason: 'test', confidence: 0.9, follows: 'how-it-works' });
+  const steps = ['Upload', 'Encode', 'Stream'].map((title, i) => ({ path: `/acme/steps/s${i + 1}`, model: 'step', title, data: { title } }));
+  p.records.push({ path: '/acme/how-it-works/default', model: 'how-it-works', title: 'How', data: { heading: 'How it works', steps: steps.map((s) => ({ step: s.path })) } }, ...steps);
+  p.bindings.push({ route: '/', selector: 'main > section.how > h2', path: '/acme/how-it-works/default', field: 'heading', aue: 'text', sample: 'How it works' },
+    ...steps.map((s, i) => ({ route: '/', selector: `main > section.how > ol > li:nth-child(${i + 1})`, path: s.path, field: 'title', aue: 'text', sample: s.data.title })));
+  const c = classify(p);
+  assert.deepEqual(c.summary.models.map((m) => [m.name, m.verdict]), [['how-it-works', 'page'], ['step', 'page']]);
+  assert.match(c.summary.models[1].reason, /Part of how-it-works's section/);
+  const { proposal: out, changes } = assemblePages(c.proposal);
+  assert.deepEqual(validateProposal(out), []);
+  assert.deepEqual(approved(out).models.map((m) => m.name), ['page']);
+  const home = out.records.find((r) => r.path === '/acme/pages/home');
+  assert.deepEqual(home.data.sections[0].steps, [{ title: 'Upload' }, { title: 'Encode' }, { title: 'Stream' }]);
+  assert.ok(out.bindings.some((b) => b.field === 'sections/0/steps/2/title' && b.sample === 'Stream'));
+  assert.match(changes.join('\n'), /step: part of how-it-works, 3 records folded into it/);
+});
+
 test('assemblePages (mux.com crawl, when present): valid, document order, every value reachable', { skip: !existsSync(MUX) && 'no mux capture here' }, () => {
   const capture = load(MUX);
   const before = consolidate(importDom(capture, { org: 'aemxsc', site: 'onboard-mux', root: '/mux', name: 'mux' })).proposal;

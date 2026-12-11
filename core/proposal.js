@@ -14,8 +14,10 @@
  *   bindings: [{ route, selector, path, field, aue, sample }],
  *                                               field: a pointer into data ("title", "items/0/question");
  *                                               aue: text|richtext|media, or null (edited in the panel)
- *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot, follows? }],
+ *   decisions: [{ id, decision: "model"|"singleton"|"skip", model, reason, confidence, routes, selector, screenshot, follows?,
+ *                 role?, verdict?, why? }],
  *                                               follows: a split list's item model goes with its parent model's decision
+ *                                               role: the review's thing|layout|navigation|live; verdict and why: core/classify.js
  *   pages?: [{ route, path, keys, types, templates }]
  *                                               only after page assembly (core/pages.js): where each page record's
  *                                               sections are on the page, for the front door; never written by Apply
@@ -28,6 +30,8 @@ import { leafKinds, valuesAt } from './schema-map.js';
 export const NAME = /^[a-z0-9][a-z0-9-]*$/;
 const PATH = /^(\/[a-z0-9][a-z0-9-]*)+$/;
 const DECISIONS = ['model', 'singleton', 'skip'];
+/** What a candidate is, as the review says (core/classify.js reads it): Stardust decide's content roles, and live data. */
+export const ROLES = Object.freeze(['thing', 'layout', 'navigation', 'live']);
 const AUE = ['text', 'richtext', 'media', null];
 const SECRET = /(token|secret|password|authorization|api[-_]?key)/i;
 // always a credential, whatever it holds
