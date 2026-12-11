@@ -6,12 +6,15 @@
  *
  * Endpoints, as AEMXSC/sc-studio and AEMXSC/wknd-next use them:
  *   models    POST https://admin.da.live/source/<org>/<site>/.da/forms/schemas/<name>.html  (form data)
+ *             with schema "standard" on a Source Bus (Helix 6) site, the document schema as
+ *             POST https://api.aem.live/<org>/sites/<site>/source/.da/forms/schemas/<name>.json (JSON)
  *   records   PUT  https://sc-api.adobeaem.workers.dev/source/<org>/<site><path>.json      (JSON)
  *   publish   POST the same record URL (previews and publishes it, and reindexes it)
  *   index     POST https://sc-api.adobeaem.workers.dev/<tier>/<org>/<site>/query.json   once per site, only when asked
  */
 import { approved, danglingReferences, validateProposal } from './proposal.js';
 import { leafKinds, valuesAt } from './schema-map.js';
+import { standardRecord, standardSchema } from './standard.js';
 import { authorOrigin, damTarget, uploadToAem } from './aem-assets.js';
 
 export const DA_ADMIN = 'https://admin.da.live';
@@ -91,24 +94,33 @@ function assetOps(p, r, assets, aemRepo, publishImages) {
  *   publish (default true), buildIndex (default false),
  *   assets: "ew" (default: copy images into Experience Workspace) | "aem" (AEM Assets: needs aemRepo,
  *           the author repository) | "keep" (keep the original URLs)
+ *   schema: "legacy" (default: data schemas, as SC Studio's image cards and the front door read them) |
+ *           "standard" (the SC SDK's document schemas and { src, alt } images: core/standard.js)
+ *   sourceBus: the site is on Helix 6 (a standard model is then its .json on the Source Bus)
  */
-export function planApply(proposal, { publish = true, buildIndex = false, assets = 'ew', aemRepo = null } = {}) {
+export function planApply(proposal, { publish = true, buildIndex = false, assets = 'ew', aemRepo = null, schema = 'legacy', sourceBus = false } = {}) {
   if (!['ew', 'aem', 'keep'].includes(assets)) throw new Error('assets must be "ew", "aem" or "keep"');
+  if (!['legacy', 'standard'].includes(schema)) throw new Error('schema must be "legacy" or "standard"');
   if (assets === 'aem') authorOrigin(aemRepo); // a readable error before anything is planned
   const errors = validateProposal(proposal);
   if (errors.length) throw new Error(`The proposal isn't valid:\n- ${errors.join('\n- ')}`);
   const p = approved(proposal);
   const { org, site } = p.site;
+  const standard = schema === 'standard';
   const ops = p.models.map((m) => ({
     op: 'model',
     label: `model ${m.name}`,
-    url: `${DA_ADMIN}/source/${org}/${site}/.da/forms/schemas/${m.name}.html`,
-    schema: { title: m.title, ...m.schema },
+    ...(standard && sourceBus
+      ? { url: `https://api.aem.live/${org}/sites/${site}/source/.da/forms/schemas/${m.name}.json`, format: 'json' }
+      : { url: `${DA_ADMIN}/source/${org}/${site}/.da/forms/schemas/${m.name}.html` }),
+    schema: standard ? standardSchema(m) : { title: m.title, ...m.schema },
   }));
+  const models = new Map(p.models.map((m) => [m.name, m]));
   for (const r of p.records) {
     const url = `${SC_API}/source/${org}/${site}${r.path}.json`;
     if (assets !== 'keep') ops.push(...assetOps(p, r, assets, aemRepo, publish));
-    ops.push({ op: 'record', label: `record ${r.path}`, url, doc: { metadata: { schemaName: r.model, title: r.title }, data: r.data } });
+    const data = standard ? standardRecord(models.get(r.model), r.data) : r.data;
+    ops.push({ op: 'record', label: `record ${r.path}`, url, doc: { metadata: { schemaName: r.model, title: r.title }, data } });
     if (publish) ops.push({ op: 'publish', label: `publish ${r.path}`, url });
   }
   if (buildIndex) {
@@ -164,7 +176,7 @@ export async function checkExisting(ops, fetchFn, { concurrency = 8, timeoutMs =
     if (!res.ok) throw new Error(`${o.label}: reading what's there returned HTTP ${res.status}`);
     const text = await res.text();
     backups[o.url] = text;
-    if (o.op === 'model' && !sameJson(modelFromHtml(text), o.schema)) conflicts.push(o.label);
+    if (o.op === 'model' && !sameJson(o.format === 'json' ? JSON.parse(text) : modelFromHtml(text), o.schema)) conflicts.push(o.label);
   };
   for (let i = 0; i < todo.length; i += concurrency) await Promise.all(todo.slice(i, i + concurrency).map(check));
   return { backups, conflicts };
@@ -215,6 +227,9 @@ export async function runApply(ops, fetchFn, { log = () => {}, download = fetch,
       const body = new FormData();
       body.append('data', new Blob([await src.arrayBuffer()], { type: src.headers.get('content-type') ?? 'image/jpeg' }));
       init = { method: 'POST', body };
+    } else if (o.op === 'model' && o.format === 'json') {
+      // the Source Bus takes the document itself
+      init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o.schema, null, 2) };
     } else if (o.op === 'model') {
       const body = new FormData();
       body.append('data', new Blob([modelToHtml(o.schema)], { type: 'text/html' }));

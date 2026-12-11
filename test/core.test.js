@@ -258,6 +258,53 @@ test('apply: images are copied into each record media folder and the record poin
   assert.equal(doc.data.xname, 'Cedar Raised Garden Bed', 'other fields untouched');
 });
 
+test('apply: schema "standard": document schemas the SC SDK takes, .json on the Source Bus, images as { src, alt }', async () => {
+  const { validateData, validateSchema } = await import('@adobe/da-sc-sdk');
+  const p = proposalFromKey();
+  const ops = planApply(p, { publish: false, schema: 'standard', sourceBus: true });
+  const models = ops.filter((o) => o.op === 'model');
+  assert.equal(models[0].url, 'https://api.aem.live/aemxsc/sites/sc-onboard-testbed/source/.da/forms/schemas/hero.json');
+  for (const o of models) {
+    // references stay a record path: the standard has no reference type yet
+    const issues = validateSchema({ schema: o.schema }).schemaIssues.filter((i) => i.reason !== 'unsupported-semantic-type');
+    assert.deepEqual(issues, [], o.label);
+  }
+  const schemaOf = new Map(models.map((o) => [o.label.slice('model '.length), o.schema]));
+  for (const o of ops.filter((x) => x.op === 'record')) {
+    assert.deepEqual(validateData({ schema: schemaOf.get(o.doc.metadata.schemaName), data: o.doc }).errors, {}, o.label);
+  }
+  assert.match(planApply(p, { schema: 'standard' })[0].url, /\.da\/forms\/schemas\/hero\.html$/, 'a Helix 5 site keeps the .html page');
+  assert.throws(() => planApply(p, { schema: 'v2' }), /schema must be/);
+
+  const written = new Map();
+  const ew = async (url, init) => {
+    written.set(url, init);
+    if (init.body instanceof FormData) return Response.json({ source: { contentUrl: `https://content.da.live${new URL(url).pathname}` } }, { status: 201 });
+    return new Response('', { status: 201 });
+  };
+  const download = async () => new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  assert.ok((await runApply(ops, ew, { download })).every((r) => r.ok));
+  const model = written.get(models[0].url);
+  assert.equal(model.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(model.body), models[0].schema);
+  const doc = JSON.parse(written.get('https://sc-api.adobeaem.workers.dev/source/aemxsc/sc-onboard-testbed/ridgeline/product/cedar-raised-bed.json').body);
+  assert.match(doc.data.ximage.src, /^https:\/\/content\.da\.live\/source\/aemxsc\/sc-onboard-testbed\/ridgeline\/product\/\.cedar-raised-bed\//, 'the copy, in src');
+});
+
+test('standard: alt from the record, an empty image left out, the page model only wrapped', async () => {
+  const { standardRecord, standardSchema, IMAGE_REF } = await import('../core/standard.js');
+  const card = { name: 'card', title: 'Card', schema: objectSchema({ photo: { kind: 'image' }, photoAlt: { kind: 'text' }, items: { kind: 'list', fields: { icon: { kind: 'image' } } } }) };
+  assert.deepEqual(standardSchema(card).properties.data.properties.photo, { title: 'Photo', $ref: IMAGE_REF });
+  assert.equal(standardSchema(card).properties.data.properties.items.items.title, 'Items item');
+  assert.deepEqual(standardRecord(card, { photo: 'https://x.test/a.jpg', photoAlt: 'A cat', items: [{ icon: '' }, { icon: 'https://x.test/i.svg' }] }),
+    { photo: { src: 'https://x.test/a.jpg', alt: 'A cat' }, photoAlt: 'A cat', items: [{}, { icon: { src: 'https://x.test/i.svg' } }] });
+  const page = { name: 'page', title: 'Page', schema: { type: 'object', properties: { sections: { type: 'array', items: { oneOf: [{ $ref: '#/$defs/hero' }] } } }, $defs: { hero: objectSchema({ image: { kind: 'image' } }) } } };
+  const data = { sections: [{ image: 'https://x.test/h.jpg' }] };
+  assert.equal(standardRecord(page, data), data);
+  assert.deepEqual(standardSchema(page).$defs, page.schema.$defs, '$defs move to the root, as they are');
+  assert.equal(standardSchema(page).properties.data.properties.sections, page.schema.properties.sections);
+});
+
 test('apply: an image EW refuses (an SVG) or the app can\'t serve keeps the app\'s URL, and the rest is written', async () => {
   const p = proposalFromKey();
   const ops = planApply(p, { publish: false });

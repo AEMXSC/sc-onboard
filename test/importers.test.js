@@ -259,6 +259,21 @@ test('dom: a split list\'s items follow their parent\'s decision: kept, both are
   assert.equal(renameModel(p, host.model, 'wall').decisions.find((d) => d.model === 'logo2').follows, 'wall');
 });
 
+test('dom: a duration in a <time> is text, not a date; a class starting with a digit names no field', () => {
+  const section = { selector: 'main > section.clip', signature: 'section.clip' };
+  const el = (tag, cls, text, extra = {}) => ({
+    selector: `main > section.clip > ${tag}.${cls}`, tag, cls, landmark: 'main', kind: 'text', text, section, item: null, rel: `${tag}.${cls}`, box: { x: 0, y: 0, w: 300, h: 40 }, ...extra,
+  });
+  const elements = [el('h2', 'clip-title', 'Embedding a video'), el('time', 'length', '2s', { datetime: 'PT2S' }),
+    el('time', 'published', 'Dec 1', { datetime: '2026-12-01T10:00:00Z' }), el('p', '5px-27', 'Iframe embed')];
+  const p = importDom({ url: 'http://x.test/', endpoints: [], routes: [{ route: '/', title: 'Home', screenshot: 'screenshots/1.jpg', elements, rawText: elements.map((e) => e.text).join(' ') }] }, site);
+  const { properties } = p.models.find((m) => m.name === 'clip').schema;
+  assert.equal(properties.published.format, 'date');
+  assert.equal(properties.length.format, undefined);
+  assert.equal(p.records.find((r) => r.model === 'clip').data.published, '2026-12-01');
+  assert.ok(Object.keys(properties).every((k) => /^[A-Za-z]/.test(k)), Object.keys(properties).join());
+});
+
 test('dom: a field whose text changed between two reads of the page is left out, as a skip decision', () => {
   const section = { selector: 'main > section.demo', signature: 'section.demo' };
   const el = (tag, cls, text, extra = {}) => ({

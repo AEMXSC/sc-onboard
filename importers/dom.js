@@ -98,7 +98,8 @@ function observe(unit, origin) {
       // the page's HTML as content (formatting only); a block that's only styling wrappers is plain text
       const html = cleanHtml(el.html);
       obs.push(/<[a-z]/i.test(html) ? { key: `${k}|rich`, source: 'rich', value: html, el } : { key: `${k}|text`, source: 'text', value: html, el });
-    } else if (el.datetime) {
+    } else if (/^\d{4}-\d{2}-\d{2}/.test(el.datetime ?? '')) {
+      // a <time> holding a duration ("PT2S") or a time of day is text, not a date
       obs.push({ key: `${k}|date`, source: 'date', value: el.datetime.slice(0, 10), el });
     } else {
       const ownLink = el.tag === 'a' && el.href && !el.href.startsWith(origin) && !sharedExternal;
