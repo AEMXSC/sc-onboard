@@ -1,7 +1,7 @@
 /*
  * One onboarding run, start to finish, wherever it runs (isomorphic):
  *   crawl → import (the pages, plus content JSON the app fetches in the browser) → consolidate → review
- *   → assemble pages (only when asked: o.assemble) → proposal
+ *   → classify (core/classify.js) → assemble pages (only when asked: o.assemble) → proposal
  * What it runs on comes in:
  *   crawl(url, { maxRoutes, log, store })   core/crawl.js with a browser (Playwright, or Browser Rendering)
  *   store.put(name, data)                   the run's files (a folder, or R2)
@@ -13,6 +13,7 @@
 import { consolidate, modelCounts } from './consolidate.js';
 import { mergeImports } from './merge.js';
 import { assemblePages } from './pages.js';
+import { classify, summaryLine } from './classify.js';
 import { slugify, validateProposal } from './proposal.js';
 import { readability } from './readability.js';
 import { importDom } from '../importers/dom.js';
@@ -151,6 +152,15 @@ export async function onboard(o, { crawl, store, review = null, importApi = null
           return proposal;
         }
       });
+    }
+    // what each candidate is (Stardust decide's verdicts); page assembly follows them, otherwise they're the report
+    try {
+      const c = classify(proposal);
+      proposal = c.proposal;
+      run.classification = c.summary;
+      await note(summaryLine(c.summary));
+    } catch (e) {
+      await note(`Classification skipped: ${e.message}`);
     }
     if (o.assemble) proposal = await assemble(proposal, cap, { run, note });
     const errors = validateProposal(proposal);

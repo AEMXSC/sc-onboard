@@ -12,6 +12,10 @@
  *                  nothing references, and that isn't one of several cards of its model in one section or list of
  *                  the page: an entry { _type, _key, ...its fields } of that page's
  *                  sections; its bindings follow (sections/<i>/<field>). A model with no record left is a $def only.
+ *   classified     a proposal core/classify.js classified goes by its verdicts instead: structured and shared
+ *                  models are kept; a page model's records are embedded as above, and its cards in one section or
+ *                  list of a page become one section of a list type, <folder> (link-card → link-cards): { _type,
+ *                  _key, items: [its cards' fields] }, their bindings sections/<i>/items/<j>/<field>
  *   kept           entity collections, records shown on several pages (a page entry for those is out of scope
  *                  for v1), cards, referenced records and skipped models: as they were, each said in changes
  *   order          document order: a section's place is its first bound element's in the crawl (the capture
@@ -27,9 +31,9 @@
  */
 import { isEntity } from './consolidate.js';
 import { withVariants } from './personalize.js';
-import { index, unusedName } from './merge-models.js';
+import { index, titleOf, unusedName } from './merge-models.js';
 import { slugify } from './proposal.js';
-import { propertyFor } from './schema-map.js';
+import { propertyFor, referencesTo } from './schema-map.js';
 
 const PAGE = 'page';
 const OWN = ['title', 'route', 'sections'];
@@ -91,21 +95,40 @@ function keptBecause(p, r, ctx) {
   return !ctx.capture || others.some(shared) ? `cards in one section on ${route}: stay records (a list of items, not sections)` : null;
 }
 
-/** The records that become sections, by route, in document order; and what stays, said once per model and reason. */
+/**
+ * The records that become sections, by route, in document order; and what stays, said once per model and reason.
+ * A classified proposal (core/classify.js) decides by verdict: structured and shared models stay as they are; a
+ * page model's records become sections, its cards in one section or list one section of their own (a list).
+ */
 function pick(p, ctx, changes) {
   const { kept, decision } = index(p);
   const byRoute = new Map();
   const said = new Map();
+  const say = (line) => said.set(line, (said.get(line) ?? 0) + 1);
   for (const m of p.models.filter((x) => kept(x) && x.name !== PAGE && !decision.get(x.name)?.follows)) {
+    const { verdict, why } = decision.get(m.name) ?? {};
+    if (verdict === 'structured' || verdict === 'shared') {
+      if (p.records.some((r) => r.model === m.name)) changes.push(`${m.name}: ${verdict}, kept as it is (${why?.reason ?? 'classified'})`);
+      continue;
+    }
     // an entity collection (a singleton is one record: a section, even of FAQs)
     const collection = (decision.get(m.name)?.decision ?? (m.kind === 'collection' ? 'model' : 'singleton')) !== 'singleton';
-    if (collection && isEntity(p, m)) { if (p.records.some((r) => r.model === m.name)) changes.push(`${m.name}: an entity collection, kept as it is`); continue; }
+    if (verdict !== 'page' && collection && isEntity(p, m)) { if (p.records.some((r) => r.model === m.name)) changes.push(`${m.name}: an entity collection, kept as it is`); continue; }
+    const cards = new Map(); // route → the page model's cards there
     for (const r of p.records.filter((x) => x.model === m.name)) {
       const why = keptBecause(p, r, ctx);
       if (why === 'none') continue;
-      if (why) { said.set(`${m.name}: ${why}`, (said.get(`${m.name}: ${why}`) ?? 0) + 1); continue; }
+      if (why?.startsWith('cards') && verdict === 'page') { const [route] = ctx.routes.get(r.path); cards.set(route, [...(cards.get(route) ?? []), r]); continue; }
+      if (why) { say(`${m.name}: ${why}`); continue; }
       const [route] = ctx.routes.get(r.path);
       byRoute.set(route, [...(byRoute.get(route) ?? []), r]);
+    }
+    for (const [route, rs] of cards) {
+      for (const group of cardGroups(rs, route, ctx)) {
+        const list = listSection(p, m, route, group, ctx);
+        byRoute.set(route, [...(byRoute.get(route) ?? []), list]);
+        say(`${m.name}: page content, its cards on ${route} one ${list.model} section`);
+      }
     }
   }
   for (const [line, n] of said) changes.push(n > 1 ? `${line} (${n} records)` : line);
@@ -115,11 +138,39 @@ function pick(p, ctx, changes) {
   return byRoute;
 }
 
-/** A section's root on its page (see the header), or null. */
+/** A page's cards of one model, by the section or list they're in (one group without a capture). */
+function cardGroups(rs, route, ctx) {
+  const containerOf = (r) => {
+    const at = ctx.bindings.get(r.path).filter((b) => b.route === route).map((b) => ctx.crawl(route, b.selector)).find(Boolean);
+    return at?.list ?? at?.section ?? '';
+  };
+  const groups = new Map();
+  for (const r of rs) groups.set(containerOf(r), [...(groups.get(containerOf(r)) ?? []), r]);
+  return [...groups.values()];
+}
+
+/**
+ * Cards as one section: a record-like entry { path, model, data: { items }, cards } of the list type <folder>
+ * (its $def: an items list of the cards' model), with its cards' bindings as items/<j>/<field>.
+ */
+function listSection(p, m, route, cards, ctx) {
+  const path = `${cards[0].path}~list`;
+  const model = listName(p, m);
+  ctx.bindings.set(path, cards.flatMap((c, j) => ctx.bindings.get(c.path).filter((b) => b.route === route).map((b) => ({ ...b, path, field: `items/${j}/${b.field}` }))));
+  ctx.routes.set(path, new Set([route]));
+  ctx.lists.set(model, m.name);
+  return { path, model, data: { items: cards.map((c) => c.data) }, cards };
+}
+
+/** The list type of a model's cards: its folder ("link-cards"), unless a model already has that name. */
+const listName = (p, m) => (p.models.some((x) => x.name === m.folder) ? unusedName(p, `${m.folder}-list`) : m.folder);
+
+/** A section's root on its page (see the header), or null. A list section's cards are its own, not another record's. */
 function rootOf(p, r, route, ctx) {
   const selectors = ctx.bindings.get(r.path).filter((b) => b.route === route).map((b) => b.selector);
   const sections = [...new Set(selectors.map((s) => ctx.crawl(route, s)?.section))];
-  const foreign = p.bindings.filter((b) => b.route === route && b.path !== r.path).map((b) => b.selector);
+  const mine = new Set([r.path, ...(r.cards ?? []).map((c) => c.path)]);
+  const foreign = p.bindings.filter((b) => b.route === route && !mine.has(b.path)).map((b) => b.selector);
   const fromCrawl = sections.length === 1 && sections[0] && selectors.every((s) => inside(s, sections[0])) ? sections[0] : null;
   return [fromCrawl, commonRoot(selectors)].find((root) => root && !foreign.some((s) => inside(s, root))) ?? null;
 }
@@ -146,15 +197,24 @@ function frontdoorPage(p, route, path, entries, ctx) {
   return page;
 }
 
-/** The page model: title, route, the page's own headings, and its sections (one $def per section model). */
-function pageModel(p, defs, headings) {
+/**
+ * The page model: title, route, the page's own headings, and its sections (one $def per section model; a list
+ * type, from `lists` (list type → its cards' model), holds an items list of that model).
+ */
+function pageModel(p, defs, headings, lists = new Map()) {
+  const SECTION = (name) => ({ _type: { type: 'string', title: 'Type', const: name, readOnly: true } });
+  const TAIL = { _key: { type: 'string', title: 'Key' }, _hidden: { type: 'boolean', title: 'Hidden' } };
   const $defs = Object.fromEntries(defs.map((name) => {
-    const m = p.models.find((x) => x.name === name);
+    const m = p.models.find((x) => x.name === (lists.get(name) ?? name));
+    if (lists.has(name)) {
+      const item = { type: 'object', title: m.title ?? m.name, ...(m.schema.required ? { required: m.schema.required } : {}), properties: m.schema.properties };
+      return [name, { type: 'object', title: titleOf(name), properties: { ...SECTION(name), items: { type: 'array', title: titleOf(name), items: item }, ...TAIL } }];
+    }
     return [name, {
       type: 'object',
       title: m.title ?? name,
       ...(m.schema.required ? { required: m.schema.required } : {}),
-      properties: { _type: { type: 'string', title: 'Type', const: name, readOnly: true }, ...m.schema.properties, _key: { type: 'string', title: 'Key' }, _hidden: { type: 'boolean', title: 'Hidden' } },
+      properties: { ...SECTION(name), ...m.schema.properties, ...TAIL },
     }];
   }));
   const own = headings ? Object.fromEntries(Object.entries(headings.schema.properties).filter(([f]) => !OWN.includes(f))) : {};
@@ -171,6 +231,40 @@ function pageModel(p, defs, headings) {
   };
 }
 
+/**
+ * Records classified as part of the sections that reference them (why.foldInto, core/classify.js): a list whose
+ * items hold only a reference to them holds their fields instead, their bindings follow (<list>/<j>/<field>), and
+ * the model goes once no record of it is left.
+ */
+function fold(p, changes) {
+  for (const d of p.decisions.filter((x) => x.why?.foldInto && x.verdict === 'page')) {
+    const m = p.models.find((x) => x.name === d.model);
+    if (!m) continue;
+    const mine = new Map(p.records.filter((r) => r.model === m.name).map((r) => [r.path, r]));
+    for (const parent of p.records.filter((r) => d.why.foldInto.includes(r.model))) {
+      const pm = p.models.find((x) => x.name === parent.model);
+      for (const list of referencesTo(pm.schema, m.name).lists) {
+        const field = Object.keys(pm.schema.properties[list].items.properties)[0];
+        parent.data[list] = (parent.data[list] ?? []).map((item, j) => {
+          const r = mine.get(item?.[field]);
+          if (!r) return item;
+          p.bindings = p.bindings.map((b) => (b.path === r.path ? { ...b, path: parent.path, field: `${list}/${j}/${b.field}` } : b));
+          mine.delete(r.path);
+          return r.data;
+        });
+        pm.schema.properties[list] = { ...pm.schema.properties[list], items: { type: 'object', title: m.title ?? m.name, ...(m.schema.required ? { required: m.schema.required } : {}), properties: m.schema.properties } };
+      }
+    }
+    const folded = p.records.filter((r) => r.model === m.name && !mine.has(r.path));
+    p.records = p.records.filter((r) => !folded.includes(r));
+    if (!mine.size) {
+      p.models = p.models.filter((x) => x !== m);
+      p.decisions = p.decisions.filter((x) => x !== d);
+    }
+    changes.push(`${m.name}: part of ${d.why.foldInto.join(', ')}, ${folded.length} record${folded.length === 1 ? '' : 's'} folded into ${d.why.foldInto.length > 1 ? 'them' : 'it'}`);
+  }
+}
+
 /** A skipped `page` model (the import's headings, set aside) moves out of the page model's way. */
 function moveAside(p) {
   const m = p.models.find((x) => x.name === PAGE);
@@ -184,7 +278,7 @@ function moveAside(p) {
   p.decisions = p.decisions.map((d) => (d.model === PAGE ? { ...d, id: d.id === PAGE ? name : d.id, model: name } : d));
 }
 
-/** What the steps read: each record's routes and bindings, what is referenced, and the crawl. */
+/** What the steps read: each record's routes and bindings, what kept records and models reference, and the crawl. */
 function context(p, capture) {
   const routes = new Map();
   const bindings = new Map();
@@ -192,9 +286,12 @@ function context(p, capture) {
     routes.set(b.path, (routes.get(b.path) ?? new Set()).add(b.route));
     bindings.set(b.path, [...(bindings.get(b.path) ?? []), b]);
   }
-  const referenced = new Set(p.records.flatMap((r) => (JSON.stringify(r.data).match(/"\/[^"]+"/g) ?? []).map((v) => v.slice(1, -1)).filter((v) => v !== r.path)));
-  const referencedModels = new Set(p.models.flatMap((m) => JSON.stringify(m.schema).match(/"schemas":\[[^\]]*\]/g) ?? []).flatMap((s) => JSON.parse(`{${s}}`).schemas));
-  return { routes, bindings, referenced, referencedModels, capture, crawl: crawlOf(capture), order: new Map(p.bindings.map((b, i) => [b, i])) };
+  // a skipped model's records aren't written: what they reference stays free to embed
+  const { kept } = index(p);
+  const keptModels = new Set(p.models.filter(kept).map((m) => m.name));
+  const referenced = new Set(p.records.filter((r) => keptModels.has(r.model)).flatMap((r) => (JSON.stringify(r.data).match(/"\/[^"]+"/g) ?? []).map((v) => v.slice(1, -1)).filter((v) => v !== r.path)));
+  const referencedModels = new Set(p.models.filter((m) => keptModels.has(m.name)).flatMap((m) => JSON.stringify(m.schema).match(/"schemas":\[[^\]]*\]/g) ?? []).flatMap((s) => JSON.parse(`{${s}}`).schemas));
+  return { routes, bindings, referenced, referencedModels, capture, crawl: crawlOf(capture), order: new Map(p.bindings.map((b, i) => [b, i])), lists: new Map() };
 }
 
 /** The proposal with one page record per bound page, its sections in order: { proposal, changes: [text] }. */
@@ -204,6 +301,7 @@ export function assemblePages(proposal, { capture = null } = {}) {
   const existing = p.models.find((m) => m.name === PAGE);
   if (existing && !index(p).crawled(existing)) return { proposal, changes: ['Pages not assembled: the app already has a "page" model'] };
   moveAside(p);
+  fold(p, changes);
   const ctx = context(p, capture);
   const byRoute = pick(p, ctx, changes);
   if (!byRoute.size) return { proposal, changes: [...changes, 'Nothing to assemble: no record is a section of one page'] };
@@ -233,7 +331,8 @@ function build(p, ctx, byRoute, changes) {
       let key = sectionKey(r.path);
       for (let n = 2; keys.has(key); n += 1) key = sectionKey(`${r.path}#${n}`);
       keys.add(key);
-      embedded.set(r.path, { path, i });
+      if (r.cards) r.cards.forEach((c, j) => embedded.set(c.path, { path, i, j }));
+      else embedded.set(r.path, { path, i });
       return { r, key };
     });
     const title = ctx.capture?.routes.find((x) => x.route === route)?.title || route;
@@ -241,15 +340,15 @@ function build(p, ctx, byRoute, changes) {
     records.push({ path, model: PAGE, title: route === '/' ? 'Home' : route, data, from: own?.path });
     pages.push(frontdoorPage(p, route, path, entries, ctx));
   }
-  return finish(p, { headings, embedded, records, pages, changes });
+  return finish(p, { headings, embedded, records, pages, changes, lists: ctx.lists });
 }
 
 /** The models, records, bindings and decisions after assembly. */
-function finish(p, { headings, embedded, records, pages, changes }) {
-  const defs = [...new Set(p.records.filter((r) => embedded.has(r.path)).map((r) => r.model))];
+function finish(p, { headings, embedded, records, pages, changes, lists }) {
+  const defs = [...new Set(records.flatMap((r) => r.data.sections.map((s) => s._type)))];
   const left = new Set(p.records.filter((r) => !embedded.has(r.path)).map((r) => r.model));
-  const gone = defs.filter((name) => !left.has(name));
-  const model = pageModel(p, defs, headings);
+  const gone = [...new Set(p.records.filter((r) => embedded.has(r.path)).map((r) => r.model))].filter((name) => !left.has(name));
+  const model = pageModel(p, defs, headings, lists);
   const at = headings ? p.models.indexOf(headings) : p.models.length;
   p.models = p.models.filter((m) => m !== headings && !gone.includes(m.name));
   p.models.splice(Math.min(at, p.models.length), 0, model);
@@ -258,7 +357,7 @@ function finish(p, { headings, embedded, records, pages, changes }) {
   const moved = new Map(records.filter((r) => r.from).map((r) => [r.from, r.path]));
   p.bindings = p.bindings.map((b) => {
     const e = embedded.get(b.path);
-    if (e) return { ...b, path: e.path, field: `sections/${e.i}/${b.field}` };
+    if (e) return { ...b, path: e.path, field: `sections/${e.i}/${e.j === undefined ? '' : `items/${e.j}/`}${b.field}` };
     return moved.has(b.path) ? { ...b, path: moved.get(b.path) } : b;
   });
   const routes = records.map((r) => r.data.route);
@@ -268,6 +367,6 @@ function finish(p, { headings, embedded, records, pages, changes }) {
   p.pages = pages;
   const rootless = records.reduce((n, r) => n + r.data.sections.length, 0) - pages.reduce((n, x) => n + Object.keys(x.keys).length, 0);
   if (rootless) changes.push(`${rootless} sections have no element of their own on the page: the front door can't hide, copy or move them`);
-  changes.push(`${records.length} pages, ${embedded.size} sections embedded (${defs.join(', ')})${gone.length ? `; ${gone.join(', ')} now only in pages` : ''}`);
+  changes.push(`${records.length} pages, ${records.reduce((n, r) => n + r.data.sections.length, 0)} sections embedded (${defs.join(', ')})${gone.length ? `; ${gone.join(', ')} now only in pages` : ''}`);
   return p;
 }

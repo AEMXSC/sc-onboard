@@ -341,6 +341,40 @@ test('review merge: a junk drawer isn\'t one type: a merge that leaves most fiel
   assert.deepEqual(applyPatch(p, { models: [], merges: [{ merge: ['main1', 'main5'], into: 'promo' }] }).ignored, []);
 });
 
+test('classify: one verdict per candidate, by decide\'s rules in order, with its reason, evidence and confidence', async () => {
+  const { classify } = await import('../core/classify.js');
+  const p = base();
+  add(p, 'hero', { headline: 'text' }, [{ route: '/', data: { headline: 'Video, simply' } }]);
+  add(p, 'promo', { label: 'text' }, [{ route: ['/', '/docs'], data: { label: 'Try it free' } }]);
+  add(p, 'feature', { title: 'text', text: 'long-text' }, [1, 2, 3].map((n) => ({ route: '/', data: { title: `F${n}`, text: `About ${n}.` } })));
+  add(p, 'customer-logo', { image: 'image', name: 'text' }, [1, 2].map((n) => ({ route: '/', data: { image: `https://x.test/${n}.png`, name: `C${n}` } })));
+  add(p, 'quote', { quote: 'text', name: 'text', role: 'text', company: 'text', photo: 'image' }, [1, 2, 3].map((n) => ({ route: '/', data: { quote: `Q${n}` } })));
+  add(p, 'stock', { level: 'text' }, [{ route: '/', data: { level: 'In stock' } }], { decision: 'skip' });
+  add(p, 'footer-links', { label: 'text' }, [{ route: '/', data: { label: 'Terms' } }], { decision: 'skip' });
+  const d = (name) => p.decisions.find((x) => x.model === name);
+  d('quote').role = 'thing';
+  d('stock').reason = 'Live stock levels from the store system.';
+  d('footer-links').reason = 'Links of the live streaming docs, repeated on every page.';
+  const { proposal, summary } = classify(p);
+  const verdicts = Object.fromEntries(summary.models.map((m) => [m.name, m.verdict]));
+  assert.deepEqual(verdicts, { hero: 'page', promo: 'shared', feature: 'page', 'customer-logo': 'structured', quote: 'structured', stock: 'dynamic', 'footer-links': 'excluded' });
+  assert.deepEqual(summary.counts, { structured: 2, shared: 1, page: 2, dynamic: 1, excluded: 1 });
+  const why = (name) => proposal.decisions.find((x) => x.model === name).why;
+  assert.equal(why('feature').rule, 'thing', '3 layout blocks: a section of their page, not a collection');
+  assert.equal(why('customer-logo').evidence.roleFrom, 'name or detail pages');
+  assert.match(why('quote').flags.join(), /sparse: 20% of its fields filled/);
+  assert.equal(why('quote').evidence.roleFrom, 'review');
+  assert.ok(['high', 'medium', 'low'].includes(why('hero').confidence));
+  assert.equal(p.decisions.find((x) => x.model === 'hero').verdict, undefined, 'the proposal given isn\'t changed');
+});
+
+test('review: a model\'s role (thing, layout, navigation, live) is kept on its decision; another word is set aside', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const r = applyPatch(reviewFixture(), { models: [{ name: '5px3', role: 'layout' }, { name: 'logo-strip', role: 'brand' }] });
+  assert.equal(r.proposal.decisions.find((x) => x.model === '5px3').role, 'layout');
+  assert.match(r.ignored.join('\n'), /logo-strip: role "brand" isn't thing, layout, navigation or live/);
+});
+
 test('review merge: edits to a model the same patch merges apply first, then the merge; nothing is "not in the proposal"', async () => {
   const { applyPatch } = await import('../core/refine.js');
   const r = applyPatch(reviewFixture(), {

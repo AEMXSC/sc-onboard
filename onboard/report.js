@@ -52,6 +52,10 @@ function done(run, p) {
     run.review && item('AI review',
       h('p', { class: 'note' }, `${run.review.applied.length} changes passed the checks and were used; ${run.review.ignored.length} didn't and were set aside. Every change is listed here, and nothing is written until you apply.`),
       h('ul', { class: 'changes' }, run.review.applied.map((c) => h('li', {}, c)), run.review.ignored.map((c) => h('li', { class: 'note' }, `Set aside: ${c}`)))),
+    run.classification && item('What is structured content',
+      h('p', {}, classificationLine(run.classification.counts)),
+      h('p', { class: 'note' }, 'Each candidate got one verdict, by rules in a fixed order (Stardust\'s decide skill): reused or referenced, enough items, a thing people find rather than a section of one page, and one shape. ',
+        h('button', { type: 'button', class: 'link', onclick: () => { state.rtab = 'models'; renderReport(); } }, 'See each one, and why'), '.')),
     run.assembly && item('Pages',
       h('p', {}, `${run.assembly.pages.length} pages assembled: each is one page record holding its sections in order, which SC Studio's Compose adds, removes and reorders.`),
       h('ul', { class: 'changes' }, run.assembly.pages.map((x) => h('li', {}, `${x.route} → ${x.sections} section${x.sections === 1 ? '' : 's'}`))),
@@ -87,6 +91,35 @@ function next(run) {
 
 /* ---- models ---- */
 
+const VERDICT = {
+  structured: ['Structured content', 'ok'], shared: ['Shared section', 'ok'], page: ['Page content', 'ok'], dynamic: ['Live data, left in the app', 'off'], excluded: ['Left out', 'off'],
+};
+
+/** "8 types are structured content, 1 section is shared by several pages, 21 are page content…" */
+function classificationLine(c) {
+  const n = (k, one, many) => `${c[k]} ${c[k] === 1 ? one : many}`;
+  return `${n('structured', 'type is', 'types are')} structured content, with records of their own; ${n('shared', 'section is', 'sections are')} shared by several pages; ${n('page', 'is', 'are')} page content, sections of their page; ${n('dynamic', 'is', 'are')} live data another system supplies, and ${n('excluded', 'is', 'are')} left out (not authored content).`;
+}
+
+/** One row per candidate: its verdict, why, and how sure. */
+function verdicts(run) {
+  const rows = (list) => h('table', { class: 'table' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Candidate'), h('th', {}, 'Verdict'), h('th', {}, 'Why'), h('th', {}, 'Confidence'))),
+    h('tbody', {}, list.map((m) => h('tr', {},
+      h('td', {}, h('span', { class: 'mono' }, m.name), h('span', { class: 'note' }, ` ${m.records} record${m.records === 1 ? '' : 's'}, ${m.pages} page${m.pages === 1 ? '' : 's'}`)),
+      h('td', {}, h('span', { class: `state ${VERDICT[m.verdict][1]}` }, VERDICT[m.verdict][0])),
+      h('td', {}, m.reason, ...m.flags.map((f) => h('span', { class: 'note' }, ` (${f})`))),
+      h('td', {}, m.confidence)))));
+  const kept = run.classification.models.filter((m) => !['dynamic', 'excluded'].includes(m.verdict));
+  const out = run.classification.models.filter((m) => ['dynamic', 'excluded'].includes(m.verdict));
+  return [
+    h('h3', {}, 'What is structured content'),
+    h('p', { class: 'intro' }, classificationLine(run.classification.counts)),
+    rows(kept),
+    out.length > 0 && h('details', {}, h('summary', {}, `Left in the app (${out.length})`), rows(out)),
+  ];
+}
+
 function models(run, p) {
   if (!p) return h('p', { class: 'note' }, 'The models show here when the run is done.');
   const word = { model: 'Kept', singleton: 'Kept, one record', skip: 'Set aside' };
@@ -105,6 +138,7 @@ function models(run, p) {
           h('td', {}, h('span', { class: `state ${k === 'skip' ? 'off' : 'ok'}` }, word[k] ?? k)),
           h('td', { class: 'chev' }, icon('chevronright')));
       }))),
+    ...(run.classification ? verdicts(run) : []),
   ];
 }
 

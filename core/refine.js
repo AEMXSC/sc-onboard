@@ -6,7 +6,7 @@
  */
 import { plural } from '../importers/infer.js';
 import { fillRate, mergeModels, role, titleOf } from './merge-models.js';
-import { NAME, danglingReferences, decisionOf, slugify, validateProposal } from './proposal.js';
+import { NAME, ROLES, danglingReferences, decisionOf, slugify, validateProposal } from './proposal.js';
 import { kindOf, propertyFor } from './schema-map.js';
 
 const FIELD = /^[a-z][A-Za-z0-9]*$/;
@@ -117,6 +117,10 @@ Return a patch matching the JSON schema. For each model worth changing:
 - set decision: "skip" for anything that isn't authored content (cookie banners, legal boilerplate
   repeated everywhere, live data such as stock, hours or prices from a store system, navigation),
   "singleton" for one-off sections, "model" for collections
+- give every model its role, including models that are otherwise fine (list them with their name and role):
+  "thing" for something people find, list or reuse on its own (a product, post, person, customer logo, plan,
+  testimonial, case study, event), "layout" for a section of a page (hero, intro, feature tiles, steps, call to
+  action, pricing explainer), "navigation", or "live" for data another system supplies
 - give a one-sentence reason an author understands
 Then merge (in "merges") models that are the same kind of content on different pages: the heroes of
 several pages, their calls to action, their testimonials, their intros. Name the merged model with "into"
@@ -126,7 +130,7 @@ when they look alike (a plan card is not a header link; a demo's output is not a
 entities as collections of their own (blog posts, customers and their logos, testimonials, case studies,
 plans). Don't rename a model you merge: name the result. Aim for a model a content team would recognize:
 typically 10 to 20 types for a marketing site.
-Leave out models and fields that are fine. Never invent fields or values. Keep the names of
+List every model (a fine one with only its name and role); leave out fields that are fine. Never invent fields or values. Keep the names of
 models marked namedBy "stardust": a person confirmed them.
 Images, when there are any, show the candidates as the page renders them: each is a crop of the page's
 screenshot captioned with its model's name, or a whole page's screenshot with each model's box
@@ -149,6 +153,7 @@ export const PATCH_SCHEMA = {
           rename: { type: 'string', description: 'a better model name: lowercase, dashes, singular (product, blog-post)' },
           title: { type: 'string', description: 'a human title (Product, Blog post)' },
           decision: { enum: ['model', 'singleton', 'skip'] },
+          role: { enum: ['thing', 'layout', 'navigation', 'live'], description: 'thing: something people find, list or reuse on its own; layout: a section of a page; navigation; live: data another system supplies' },
           reason: { type: 'string', description: 'one sentence an author understands' },
           fields: {
             type: 'array',
@@ -353,6 +358,10 @@ export function applyPatch(original, patch) {
       else { applied.push(`${m.name}: ${d.decision} → ${mp.decision}`); d.decision = mp.decision; }
     }
     if (mp.reason && d) d.reason = mp.reason;
+    if (mp.role && d) {
+      if (ROLES.includes(mp.role)) d.role = mp.role;
+      else ignored.push(`${m.name}: role "${mp.role}" isn't thing, layout, navigation or live`);
+    }
     // renamed to the name a merge in this patch gives it: the merge does that
     const merged = (patch?.merges ?? []).some((mg) => mg.into === mp.rename && (mg.merge ?? []).includes(mp.name));
     if (mp.rename && mp.rename !== m.name && m.namedBy === 'stardust') ignored.push(`${m.name}: named in Stardust, kept`);

@@ -97,6 +97,25 @@ export function valuesAt(data, leaf) {
   return Array.isArray(list) ? list.flatMap((item, i) => valuesAt(item, rest.join('[].')).map(([p, v]) => [`${head}/${i}/${p}`, v])) : [];
 }
 
+/** The schema node at a leaf of leafKinds ("steps[].step"), or undefined. */
+export const propAt = (schema, leaf) => leaf.split('[].').reduce((node, part, i) => (i ? node?.items : node)?.properties?.[part], schema);
+
+/**
+ * A model's references to another model's records, by shape: { lists: ["steps"] } for lists whose items hold only
+ * that reference (steps: [{ step: path }], as a split list), and { other: n } for any other reference to it.
+ */
+export function referencesTo(schema, name) {
+  const lists = [];
+  let other = 0;
+  for (const [leaf, kind] of leafKinds(schema)) {
+    if (kind !== 'reference' || !(propAt(schema, leaf)?.['x-reference']?.schemas ?? []).includes(name)) continue;
+    const [list, field, ...rest] = leaf.split('[].');
+    if (field && !rest.length && Object.keys(schema.properties?.[list]?.items?.properties ?? {}).length === 1) lists.push(list);
+    else other += 1;
+  }
+  return { lists, other };
+}
+
 /** How Studio's bridge edits a kind in place: data-aue-type, or null (edited in the panel). */
 export function aueType(kind) {
   if (kind === 'text') return 'text';
