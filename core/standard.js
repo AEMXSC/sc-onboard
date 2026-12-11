@@ -55,6 +55,21 @@ export function standardSchema(model) {
   };
 }
 
+/** Whether a schema is a document schema of the standard (its root metadata is the shared Metadata). */
+export const isDocumentSchema = (schema) => String(schema?.properties?.metadata?.$ref ?? '').startsWith('https://headless.adobe.net/schemas/shared/metadata/versions/');
+
+/**
+ * A stored model as a data schema, as the page tools and the importer's schema code read it: a
+ * document schema of the standard is unwrapped (data's fields, with the root's title, $defs and
+ * x- annotations; as SC Studio's metadata-schema.js dataSchemaOf); any other schema is as it is.
+ */
+export function dataSchemaOf(schema) {
+  if (!isDocumentSchema(schema)) return schema;
+  const { properties: { data }, $defs, title } = schema;
+  const annotations = Object.fromEntries(Object.entries(schema).filter(([k]) => k.startsWith('x-')));
+  return { ...data, title: title ?? data.title, ...($defs ? { $defs } : {}), ...annotations };
+}
+
 /** Sets a value at a pointer ("items/0/image"); undefined removes it. */
 function setAt(data, pointer, value) {
   const keys = pointer.split('/');

@@ -51,9 +51,10 @@ export function objectSchema(fields, extra = {}) {
   return { ...extra, type: 'object', ...(required.length ? { required } : {}), properties };
 }
 
-/** The kind of a schema property (the inverse of propertyFor; tolerant of hand-written schemas). */
+/** The kind of a schema property (the inverse of propertyFor; tolerant of hand-written schemas and of the standard's shared Image). */
 export function kindOf(prop = {}) {
   if (prop.type === 'array') return 'list';
+  if (/^https:\/\/headless\.adobe\.net\/schemas\/shared\/image\//.test(prop.$ref ?? '')) return 'image';
   const semantic = prop['x-semantic-type'];
   if (semantic === 'rich-text' || semantic === 'markdown') return 'rich-text';
   if (semantic === 'long-text') return 'long-text';

@@ -12,7 +12,7 @@
  *              [--no-review] [--model sonnet] [--assemble]   (page builder: one page record per page, its sections in order)
  *   sc-onboard score <run> --key <answer-key.json>
  *   sc-onboard apply <run> [--write] [--assets ew|aem|keep] [--aem-repo author-pX-eY.adobeaemcloud.com] [--no-publish] [--build-index] [--overwrite]
- *              [--schema legacy|standard]   standard: the SC SDK's document schemas (docs/schema-standard.md)
+ *              [--schema legacy|standard]   default: the standard (docs/schema-standard.md), unless the site has older models
  *              (AEM Assets: AEM_TOKEN, and the repository from --aem-repo or the site's aem.repositoryId)
  *   sc-onboard verify <run> [--url <changed app>]   after the PR: parity, SC Studio markup, AI readability after
  *   sc-onboard pr <run> --repo <github owner/repo | local folder> [--app-dir examples/testbed]   prepare the app's changes
@@ -52,7 +52,7 @@ async function main() {
     console.log(formatScore(score(proposal, key)));
   } else if (command === 'apply') {
     const r = await applyRun(target, {
-      write: flag('write'), assets: opt('assets', 'ew'), aemRepo: opt('aem-repo'), publish: !flag('no-publish'), buildIndex: flag('build-index'), overwrite: flag('overwrite'), schema: opt('schema', 'legacy'), log: (l) => console.log(l),
+      write: flag('write'), assets: opt('assets', 'ew'), aemRepo: opt('aem-repo'), publish: !flag('no-publish'), buildIndex: flag('build-index'), overwrite: flag('overwrite'), schema: opt('schema', 'auto'), log: (l) => console.log(l),
     });
     if (r.dryRun) {
       r.ops.forEach((o) => console.log(`  ${o.op.padEnd(7)} ${o.label}`));

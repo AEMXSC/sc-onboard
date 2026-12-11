@@ -750,13 +750,14 @@ async function markApp(rewriter, { config, url, env, ctx, headers, request }) {
       head.append(`<meta name="sc:site" content="${esc(config.site)}"><script src="${BRIDGE}" defer></script>`, { html: true });
     },
   });
-  // a page's section field is found by its section's key: an author may have moved the section
+  // a page's section field is found by its section's key: an author may have moved the section.
+  // An image in the Structured Content standard is { src, alt }: its binding shows the src.
   const valueOf = (b) => {
     if (!data[b.path]) return undefined;
-    if (!b.key) return valueAt(data[b.path], b.field);
-    const sections = data[b.path].sections;
-    const entry = Array.isArray(sections) ? sections.find((s) => s?._key === b.key) : null;
-    return entry ? valueAt(entry, b.sub) : undefined;
+    const sections = b.key ? data[b.path].sections : null;
+    const entry = b.key ? (Array.isArray(sections) ? sections.find((s) => s?._key === b.key) : null) : data[b.path];
+    const v = entry ? valueAt(entry, b.key ? b.sub : b.field) : undefined;
+    return b.aue === 'media' && typeof v?.src === 'string' ? v.src : v;
   };
   const moved = reorderedEntries(bindings.filter((b) => !b.key), valueOf);
   // a section field is marked at its section's index in the record now; a section no longer in it (or a

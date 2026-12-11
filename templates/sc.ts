@@ -254,3 +254,10 @@ export const scField = (field: string, type: 'text' | 'richtext' | 'media', labe
   'data-aue-type': type,
   'data-aue-label': label ?? field,
 });
+
+/** An image field's URL: the Structured Content standard keeps an image as { src, alt }, older models the URL itself. */
+export const imageSrc = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value;
+  const src = (value as { src?: unknown } | null)?.src;
+  return typeof src === 'string' ? src : undefined;
+};

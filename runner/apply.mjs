@@ -8,9 +8,12 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { applyAll, checkExisting, missingReferences, planApply } from '../core/apply.js';
+import { applyAll, checkExisting, missingReferences, planApply, schemaFormatOf } from '../core/apply.js';
 import { approved } from '../core/proposal.js';
 import { readJson, runDir } from './pipeline.mjs';
+
+/** fetch signed in to Experience Workspace (admin.hlx.page also needs the content source's sign-in). */
+const authorized = (bearer) => (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}`, 'x-content-source-authorization': `Bearer ${bearer}` } });
 
 export async function daToken(given) {
   if (given) return given;
@@ -41,7 +44,7 @@ async function aemRepository(proposal, bearer) {
   return null;
 }
 
-export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, aemToken = null, publish = true, buildIndex = false, overwrite = false, schema = 'legacy', token, log = () => {} } = {}) {
+export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, aemToken = null, publish = true, buildIndex = false, overwrite = false, schema = 'auto', token, log = () => {} } = {}) {
   const dir = runDir(name);
   const proposal = await readJson(join(dir, 'proposal.json'));
   if (!proposal) throw new Error(`No proposal for run "${name}"`);
@@ -53,7 +56,16 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
   // Source Bus (Helix 6) sites answer the admin ping with x-api-upgrade-available
   const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
   const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
-  const ops = planApply(proposal, { publish, buildIndex, assets, aemRepo: repo, schema, sourceBus });
+  // the standard, unless the site already has models in the older shape (or --schema says which)
+  let format = schema;
+  if (format === 'auto') {
+    // a dry run needs no sign-in: without one, the plan assumes the standard
+    const bearer = await daToken(token).catch((e) => { if (write) throw e; return null; });
+    format = bearer ? await schemaFormatOf(proposal.site, authorized(bearer), sourceBus) : 'standard';
+    if (!bearer) log('No Experience Workspace sign-in: the plan assumes the standard shape (the site\'s models are checked on --write)');
+    if (format === 'legacy') log('The site has models in the older shape: writing that shape (--schema standard to change it)');
+  }
+  const ops = planApply(proposal, { publish, buildIndex, assets, aemRepo: repo, schema: format, sourceBus });
   const summary = ['asset', 'aem-asset', 'model', 'record', 'publish', 'index'].map((op) => [op, ops.filter((o) => o.op === op).length]).filter(([, n]) => n);
   const NOUN = { asset: 'images', 'aem-asset': 'images to AEM Assets', model: 'models', record: 'records', publish: 'publishes', index: 'index builds' };
   log(`plan: ${summary.map(([op, n]) => `${n} ${NOUN[op]}`).join(', ')} → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`);
@@ -61,7 +73,7 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
 
   const bearer = await daToken(token);
   // admin.hlx.page also needs the content source's sign-in for EW sites
-  const fetchFn = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}`, 'x-content-source-authorization': `Bearer ${bearer}` } });
+  const fetchFn = authorized(bearer);
   if (sourceBus) log('Source Bus (Helix 6) site: publishing through api.aem.live');
   const { backups, conflicts } = await checkExisting(ops, fetchFn);
   if (conflicts.length && !overwrite) {
