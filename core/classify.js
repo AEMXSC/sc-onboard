@@ -123,7 +123,8 @@ function verdictOf(e, skipped, reason) {
       : { verdict: 'shared', rule: 'reused', reason: `The same ${e.records === 1 ? 'section is' : 'sections are'} shown on several pages: one record each page shares.` };
   }
   if (e.records < 3 && !(thing && e.records >= 2)) {
-    return { verdict: 'page', rule: 'collection', reason: `${e.records === 1 ? 'One section' : `${e.records} items`} on one page: content of that page, not a collection.` };
+    const where = e.records === 1 ? 'One section on one page' : e.pages > 1 ? `${e.records} sections, each on its own page` : `${e.records} items on one page`;
+    return { verdict: 'page', rule: 'collection', reason: `${where}: content of ${e.pages > 1 ? 'those pages' : 'that page'}, not a collection.` };
   }
   if (!thing) return { verdict: 'page', rule: 'thing', reason: `${e.role === 'unsure' ? 'Not clearly a thing people find or reuse' : `A ${e.role} block`}: a section of its page.` };
   const flags = e.fill < ALIGNED ? [`sparse: ${pct(e.fill)} of its fields filled; check its fields`] : [];
