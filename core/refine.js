@@ -387,9 +387,11 @@ export function applyPatch(original, patch) {
 
 /**
  * Schema alignment: a merged model must fill at least ALIGNED of its fields on average, unless it is no more
- * than EMPTIER below its members apart (weighted by records): those were as sparse already.
+ * than EMPTIER below its members apart (weighted by records): those were as sparse already. Low on purpose:
+ * it stops a junk drawer (14 sections in one 32-field type, 11% filled), not the review's ordinary merges,
+ * whose variants fill different fields (a 12-page site keeps to about 15 types).
  */
-const ALIGNED = 0.5;
+const ALIGNED = 0.25;
 const EMPTIER = 0.1;
 
 /**
