@@ -324,6 +324,18 @@ test('review in groups: each group also sees the other models, so it can merge a
   assert.ok(s.others.some((o) => o.startsWith('5px3: ')), JSON.stringify(s.others));
   assert.ok(!JSON.stringify(s.others).includes('"main7'));
 });
+test('review merge: sections that share little but a title aren\'t one type: a merge that leaves most fields empty is refused', async () => {
+  const { applyPatch } = await import('../core/refine.js');
+  const p = base();
+  add(p, 'main1', { title: 'text', image: 'image', imageAlt: 'text' }, [{ route: '/', data: { title: 'Video for builders', image: 'https://x.test/a.png', imageAlt: 'A player' } }]);
+  add(p, 'main2', { question: 'text', answer: 'long-text' }, [{ route: '/faq', data: { question: 'Is it fast?', answer: 'Very fast.' } }]);
+  add(p, 'main3', { price: 'number', planName: 'text', ctaUrl: 'url' }, [{ route: '/pricing', data: { price: 5, planName: 'Pro', ctaUrl: 'https://x.test/buy' } }]);
+  const r = applyPatch(p, { models: [], merges: [{ merge: ['main1', 'main2', 'main3'], into: 'feature-explainer' }] });
+  assert.deepEqual(r.applied, []);
+  assert.match(r.ignored.join('\n'), /merge main1, main2, main3: its records would leave most of its \d+ fields empty \(\d+% filled, 100% apart\): different kinds of content, kept apart/);
+  assert.deepEqual(r.proposal.models.map((m) => m.name), ['main1', 'main2', 'main3']);
+});
+
 test('review merge: edits to a model the same patch merges apply first, then the merge; nothing is "not in the proposal"', async () => {
   const { applyPatch } = await import('../core/refine.js');
   const r = applyPatch(reviewFixture(), {
