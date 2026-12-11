@@ -41,7 +41,7 @@ async function aemRepository(proposal, bearer) {
   return null;
 }
 
-export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, aemToken = null, publish = true, buildIndex = false, overwrite = false, token, log = () => {} } = {}) {
+export async function applyRun(name, { write = false, assets = 'ew', aemRepo = null, aemToken = null, publish = true, buildIndex = false, overwrite = false, schema = 'legacy', token, log = () => {} } = {}) {
   const dir = runDir(name);
   const proposal = await readJson(join(dir, 'proposal.json'));
   if (!proposal) throw new Error(`No proposal for run "${name}"`);
@@ -50,7 +50,10 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
     repo = await aemRepository(proposal, await daToken(token));
     if (repo) log(`AEM Assets repository from the site's config: ${repo}`);
   }
-  const ops = planApply(proposal, { publish, buildIndex, assets, aemRepo: repo });
+  // Source Bus (Helix 6) sites answer the admin ping with x-api-upgrade-available
+  const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
+  const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
+  const ops = planApply(proposal, { publish, buildIndex, assets, aemRepo: repo, schema, sourceBus });
   const summary = ['asset', 'aem-asset', 'model', 'record', 'publish', 'index'].map((op) => [op, ops.filter((o) => o.op === op).length]).filter(([, n]) => n);
   const NOUN = { asset: 'images', 'aem-asset': 'images to AEM Assets', model: 'models', record: 'records', publish: 'publishes', index: 'index builds' };
   log(`plan: ${summary.map(([op, n]) => `${n} ${NOUN[op]}`).join(', ')} → ${proposal.site.org}/${proposal.site.site}${proposal.site.root}`);
@@ -59,9 +62,6 @@ export async function applyRun(name, { write = false, assets = 'ew', aemRepo = n
   const bearer = await daToken(token);
   // admin.hlx.page also needs the content source's sign-in for EW sites
   const fetchFn = (url, init = {}) => fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${bearer}`, 'x-content-source-authorization': `Bearer ${bearer}` } });
-  // Source Bus (Helix 6) sites answer the admin ping with x-api-upgrade-available
-  const ping = await fetch(`https://admin.hlx.page/ping/${proposal.site.org}/${proposal.site.site}`).catch(() => null);
-  const sourceBus = ping?.headers.has('x-api-upgrade-available') ?? false;
   if (sourceBus) log('Source Bus (Helix 6) site: publishing through api.aem.live');
   const { backups, conflicts } = await checkExisting(ops, fetchFn);
   if (conflicts.length && !overwrite) {

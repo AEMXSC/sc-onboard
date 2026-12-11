@@ -70,7 +70,8 @@ export function modelName(signature, fallback = 'item') {
 export function fieldName(el, model, role) {
   const cls = (el.cls ?? '').split(/\s+/).filter(meaningful)
     .map((c) => kebab(c).replace(new RegExp(`^${model}-`), ''))
-    .find((c) => c && !GENERIC.test(c) && c !== model);
+    // a class starting with a digit ("5px", "25") names no content, and a key must start with a letter
+    .find((c) => /^[a-z]/.test(c) && !GENERIC.test(c) && c !== model);
   if (cls && role === 'label') return `${camel(cls)}Label`;
   if (cls && role === 'url') return `${camel(cls)}Url`;
   if (cls && role === 'alt') return `${camel(cls)}Alt`;

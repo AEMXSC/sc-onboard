@@ -7,7 +7,8 @@ Instructions for coding agents working in this repo.
 
 Vocabulary: **Experience Workspace** (EW) is Adobe's authoring app at da.live; call it that to
 people. The APIs keep their `da` names. A **record** is one structured content item (JSON); a
-**model** is its JSON Schema at `/.da/forms/schemas/<name>.html`. A **proposal** is what a run
+**model** is its JSON Schema at `/.da/forms/schemas/<name>.html` (with `apply --schema standard`, the
+SC SDK's document schema, as `<name>.json` on a Helix 6 site: [docs/schema-standard.md](docs/schema-standard.md)). A **proposal** is what a run
 found (`core/proposal.js` documents its shape).
 
 ## Working on the code

@@ -16,5 +16,8 @@
   },
   "dependencies": {
     "playwright": "^1.65.1"
+  },
+  "devDependencies": {
+    "@adobe/da-sc-sdk": "^0.9.0"
   }
 }
