@@ -295,6 +295,10 @@ function dropLeftOut(p, changes) {
         if (!p.records.some((r) => r.model === m.name && r.data[f] != null)) {
           delete m.schema.properties[f];
           if (m.fieldSources) delete m.fieldSources[f];
+          if (m.schema.required) {
+            m.schema.required = m.schema.required.filter((k) => k !== f);
+            if (!m.schema.required.length) delete m.schema.required;
+          }
         }
         changes.push(`${m.name}.${f}: pointed at ${name}, left in the app: dropped (${holders.length} record${holders.length === 1 ? '' : 's'})`);
       }

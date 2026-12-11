@@ -363,7 +363,7 @@ test('assemblePages, classified: folding covers every record of a parent model, 
 test('assemblePages, classified: a section\'s reference to content left in the app is dropped, not left dangling', () => {
   const p = emptyProposal({ url: 'https://acme.example/', name: 'acme', org: 'aemxsc', site: 'onboard-acme', root: '/acme' });
   p.models.push(
-    { name: 'intro', title: 'Intro', kind: 'singleton', folder: 'intros', schema: objectSchema({ heading: { kind: 'text' }, nav: { kind: 'reference', schemas: ['main29'] } }), fieldSources: { heading: 'dom', nav: 'dom' } },
+    { name: 'intro', title: 'Intro', kind: 'singleton', folder: 'intros', schema: objectSchema({ heading: { kind: 'text' }, nav: { kind: 'reference', schemas: ['main29'], required: true } }), fieldSources: { heading: 'dom', nav: 'dom' } },
     { name: 'main29', title: 'main29', kind: 'singleton', folder: 'main29s', schema: objectSchema({ link: { kind: 'text' } }), fieldSources: { link: 'dom' } },
   );
   p.decisions.push({ id: 'intro', model: 'intro', decision: 'singleton', reason: 'test', confidence: 0.9 }, { id: 'main29', model: 'main29', decision: 'skip', reason: 'Feature navigation.', confidence: 0.9 });
@@ -375,6 +375,7 @@ test('assemblePages, classified: a section\'s reference to content left in the a
   assert.deepEqual(danglingReferences(out), []);
   assert.deepEqual(out.records.find((r) => r.model === 'page').data.sections[0], { _type: 'intro', _key: out.records.find((r) => r.model === 'page').data.sections[0]._key, heading: 'Video, simply' });
   assert.ok(!('nav' in out.models.find((m) => m.name === 'page').schema.$defs.intro.properties), 'no record holds one: the field goes');
+  assert.equal(out.models.find((m) => m.name === 'page').schema.$defs.intro.required, undefined, 'and it is no longer required');
   assert.match(changes.join('\n'), /intro\.nav: pointed at main29, left in the app: dropped \(1 record\)/);
 });
 
